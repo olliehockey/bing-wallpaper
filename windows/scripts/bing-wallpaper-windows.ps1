@@ -8,6 +8,18 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+# Windows PowerShell 5.1 draws a progress bar for every download, which makes
+# Invoke-WebRequest dramatically slower. Turn it off.
+$ProgressPreference = "SilentlyContinue"
+
+# Older Windows PowerShell builds may not offer TLS 1.2 by default, which
+# Bing requires.
+try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+}
+catch {
+}
+
 $DefaultMarket = if ($env:BING_MARKET) { $env:BING_MARKET } else { "en-GB" }
 $WallpaperDir = Join-Path $env:USERPROFILE "Pictures\Bing Wallpaper"
 $JsonFile = Join-Path $WallpaperDir "latest.json"
@@ -95,7 +107,9 @@ function Update-ScheduledTaskInterval {
         -Execute $PowerShellExe `
         -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$ScriptPath`""
 
-    $LogonTrigger = New-ScheduledTaskTrigger -AtLogOn
+    # A logon trigger for "any user" needs admin rights, so scope it to the
+    # current user.
+    $LogonTrigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
 
     $RepeatingTrigger = New-ScheduledTaskTrigger `
         -Once `
@@ -878,6 +892,11 @@ try {
 
     Get-ChildItem -LiteralPath $WallpaperDir -Filter "bing-*.jpg" -ErrorAction SilentlyContinue |
         Where-Object { -not (Test-SamePath $_.FullName $ImageFile) } |
+        Remove-Item -Force -ErrorAction SilentlyContinue
+
+    $CurrentInfoName = "bing-$EndDate-info.txt"
+    Get-ChildItem -LiteralPath $WallpaperDir -Filter "bing-*-info.txt" -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -ne $CurrentInfoName } |
         Remove-Item -Force -ErrorAction SilentlyContinue
 
     Write-Host "Set wallpaper to $ImageFile"

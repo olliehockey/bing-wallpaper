@@ -1,0 +1,1152 @@
+#!/usr/bin/env bash
+#
+# bing-wallpaper-linux
+#
+# Downloads Bing's daily wallpaper and sets it as the Linux desktop wallpaper.
+#
+# Built and tested with Fedora in mind. Supported desktops:
+#   GNOME (and Budgie), KDE Plasma, Cinnamon, MATE, Xfce
+#
+# This is a Linux adaptation of the general idea behind GNOME's Bing Wallpaper
+# extension. It is not a port of that extension and does not reuse its
+# codebase.
+#
+# The script is designed to be run repeatedly by a systemd user timer. It
+# records success only after the wallpaper has actually been set, so failures
+# can be retried.
+#
+# Usage:
+#   bing-wallpaper          Run the updater normally
+#   bing-wallpaper enable   Enable automatic updates
+#   bing-wallpaper disable  Disable automatic updates
+#   bing-wallpaper status   Show current status
+#   bing-wallpaper info     Show current Bing image information
+#   bing-wallpaper logs     Show recent updater logs
+
+set -euo pipefail
+
+# Exit code used when no supported graphical session is available yet.
+# The systemd service treats it as success, so the unit is not marked failed;
+# the timer simply tries again later.
+EXIT_NO_SESSION=75
+
+DEFAULT_MARKET="${BING_MARKET:-en-GB}"
+
+get_pictures_dir() {
+  local dir=""
+
+  if command -v xdg-user-dir >/dev/null 2>&1; then
+    dir="$(xdg-user-dir PICTURES 2>/dev/null || true)"
+  fi
+
+  # xdg-user-dir returns $HOME when no Pictures folder is configured.
+  if [[ -z "$dir" || "$dir" == "$HOME" ]]; then
+    dir="$HOME/Pictures"
+  fi
+
+  echo "$dir"
+}
+
+WALLPAPER_DIR="$(get_pictures_dir)/Bing Wallpaper"
+JSON_FILE="$WALLPAPER_DIR/latest.json"
+SUCCESS_FILE="$WALLPAPER_DIR/.last-success-date"
+DISABLED_FILE="$WALLPAPER_DIR/.disabled"
+MARKET_FILE="$WALLPAPER_DIR/.market"
+INTERVAL_FILE="$WALLPAPER_DIR/.interval"
+DEFAULT_INTERVAL_SECONDS="600"
+MIN_INTERVAL_SECONDS="60"
+SYSTEMD_USER_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+SERVICE_NAME="bing-wallpaper.service"
+TIMER_NAME="bing-wallpaper.timer"
+TIMER_PATH="$SYSTEMD_USER_DIR/$TIMER_NAME"
+PROJECT_REPO="https://github.com/olliehockey/bing-wallpaper"
+BING_BASE_URL="${BING_BASE_URL:-https://www.bing.com}"
+
+mkdir -p "$WALLPAPER_DIR"
+
+if [[ -f "$MARKET_FILE" ]]; then
+  MARKET="$(tr -d '[:space:]' < "$MARKET_FILE" 2>/dev/null || true)"
+  if [[ -z "$MARKET" ]]; then
+    MARKET="$DEFAULT_MARKET"
+  fi
+else
+  MARKET="$DEFAULT_MARKET"
+fi
+
+VALID_MARKETS=(
+  en-GB
+  en-US
+  en-AU
+  en-CA
+  en-IN
+  fr-FR
+  fr-CA
+  de-DE
+  es-ES
+  es-MX
+  it-IT
+  ja-JP
+  ko-KR
+  pt-BR
+  zh-CN
+  zh-HK
+  zh-TW
+  nl-NL
+)
+
+is_valid_market() {
+  local candidate="$1"
+  local valid_market
+
+  for valid_market in "${VALID_MARKETS[@]}"; do
+    if [[ "$candidate" == "$valid_market" ]]; then
+      return 0
+    fi
+  done
+
+  return 1
+}
+
+print_market_list() {
+  echo "Supported markets:"
+  echo
+
+  local valid_market
+  for valid_market in "${VALID_MARKETS[@]}"; do
+    echo "  $valid_market"
+  done
+}
+
+if ! is_valid_market "$MARKET"; then
+  echo "Saved/default market is not supported: $MARKET"
+  echo "Falling back to en-GB."
+  MARKET="en-GB"
+fi
+
+# ---------------------------------------------------------------------------
+# Small helpers
+# ---------------------------------------------------------------------------
+
+is_help_arg() {
+  case "${1:-}" in
+    -h|-help|--help|help) return 0 ;;
+  esac
+  return 1
+}
+
+# json_field FILE KEY  -> prints images[0][KEY] from Bing metadata, or nothing.
+json_field() {
+  python3 - "$1" "$2" <<'PY' 2>/dev/null || true
+import json, sys
+try:
+    with open(sys.argv[1], encoding="utf-8") as f:
+        value = json.load(f)["images"][0].get(sys.argv[2], "")
+    print(value if value is not None else "")
+except Exception:
+    pass
+PY
+}
+
+# path_to_uri PATH -> file:///percent-encoded/path
+path_to_uri() {
+  python3 -c 'import sys, urllib.parse; print("file://" + urllib.parse.quote(sys.argv[1]))' "$1"
+}
+
+# uri_to_path URI_OR_PATH -> /plain/path (accepts quoted gsettings output too)
+uri_to_path() {
+  python3 - "$1" <<'PY'
+import sys, urllib.parse
+value = sys.argv[1].strip()
+if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+    value = value[1:-1]
+if value.startswith("file://"):
+    value = urllib.parse.unquote(value[len("file://"):])
+print(value)
+PY
+}
+
+get_interval_seconds() {
+  local interval="$DEFAULT_INTERVAL_SECONDS"
+
+  if [[ -f "$INTERVAL_FILE" ]]; then
+    interval="$(tr -d '[:space:]' < "$INTERVAL_FILE")"
+  fi
+
+  case "$interval" in
+    ''|*[!0-9]*)
+      interval="$DEFAULT_INTERVAL_SECONDS"
+      ;;
+  esac
+
+  if (( interval < MIN_INTERVAL_SECONDS )); then
+    interval="$MIN_INTERVAL_SECONDS"
+  fi
+
+  echo "$interval"
+}
+
+systemd_units_installed() {
+  [[ -f "$SYSTEMD_USER_DIR/$SERVICE_NAME" ]] && systemctl --user cat "$SERVICE_NAME" >/dev/null 2>&1
+}
+
+reload_timer_interval() {
+  local interval
+  interval="$(get_interval_seconds)"
+
+  if [[ ! -f "$TIMER_PATH" ]]; then
+    echo "systemd timer not found at: $TIMER_PATH"
+    echo "The interval has been saved and will be used next time you install."
+    return 0
+  fi
+
+  sed -i "s/^OnUnitInactiveSec=.*/OnUnitInactiveSec=${interval}s/" "$TIMER_PATH"
+  systemctl --user daemon-reload
+  systemctl --user restart "$TIMER_NAME"
+  echo "systemd timer interval updated to $interval seconds."
+}
+
+# Ask systemd to run the updater now; fall back to running directly.
+request_run() {
+  if systemd_units_installed; then
+    systemctl --user start --no-block "$SERVICE_NAME"
+    echo "systemd service triggered."
+    echo "Follow progress with: bing-wallpaper logs"
+    exit 0
+  fi
+
+  echo "systemd service is not installed. Running updater directly instead."
+  exec "$0" run
+}
+
+# ---------------------------------------------------------------------------
+# Desktop detection
+# ---------------------------------------------------------------------------
+
+user_process_running() {
+  pgrep -u "$(id -u)" -x "$1" >/dev/null 2>&1
+}
+
+# Prints one of: gnome kde cinnamon mate xfce   (or nothing if unknown)
+detect_desktop() {
+  local override="${BING_WALLPAPER_DESKTOP:-}"
+  if [[ -n "$override" ]]; then
+    echo "${override,,}"
+    return 0
+  fi
+
+  local part
+  local -a parts
+  IFS=':' read -r -a parts <<< "${XDG_CURRENT_DESKTOP:-}"
+
+  for part in "${parts[@]}"; do
+    case "${part,,}" in
+      gnome|gnome-classic|gnome-flashback|budgie|budgie-desktop|unity)
+        echo "gnome"; return 0 ;;
+      kde|plasma)
+        echo "kde"; return 0 ;;
+      x-cinnamon|cinnamon)
+        echo "cinnamon"; return 0 ;;
+      mate)
+        echo "mate"; return 0 ;;
+      xfce)
+        echo "xfce"; return 0 ;;
+    esac
+  done
+
+  # systemd user services don't always inherit XDG_CURRENT_DESKTOP, so fall
+  # back to looking for the desktop shell process of this user.
+  if user_process_running gnome-shell || user_process_running budgie-wm; then
+    echo "gnome"
+  elif user_process_running plasmashell; then
+    echo "kde"
+  elif user_process_running cinnamon; then
+    echo "cinnamon"
+  elif user_process_running mate-panel || user_process_running caja; then
+    echo "mate"
+  elif user_process_running xfdesktop; then
+    echo "xfce"
+  fi
+}
+
+DESKTOP=""
+
+require_desktop() {
+  DESKTOP="$(detect_desktop || true)"
+
+  case "$DESKTOP" in
+    gnome|kde|cinnamon|mate|xfce)
+      return 0
+      ;;
+  esac
+
+  echo "No supported desktop session found (XDG_CURRENT_DESKTOP='${XDG_CURRENT_DESKTOP:-}')."
+  echo "Supported: GNOME, KDE Plasma, Cinnamon, MATE, Xfce."
+  echo "If you are logged in to one of these, set BING_WALLPAPER_DESKTOP=gnome|kde|cinnamon|mate|xfce."
+  echo "The systemd timer will try again on its next run."
+  exit "$EXIT_NO_SESSION"
+}
+
+# ---------------------------------------------------------------------------
+# Per-desktop wallpaper getters/setters
+#
+# Every getter prints one wallpaper path per line (one line per desktop or
+# monitor where the desktop exposes several).
+# ---------------------------------------------------------------------------
+
+gsettings_has_key() {
+  gsettings list-keys "$1" 2>/dev/null | grep -qx "$2"
+}
+
+gnome_get() {
+  uri_to_path "$(gsettings get org.gnome.desktop.background picture-uri 2>/dev/null || true)"
+  if gsettings_has_key org.gnome.desktop.background picture-uri-dark; then
+    uri_to_path "$(gsettings get org.gnome.desktop.background picture-uri-dark 2>/dev/null || true)"
+  fi
+}
+
+gnome_set() {
+  local uri
+  uri="$(path_to_uri "$1")"
+  gsettings set org.gnome.desktop.background picture-options 'zoom' || true
+  gsettings set org.gnome.desktop.background picture-uri "$uri"
+  if gsettings_has_key org.gnome.desktop.background picture-uri-dark; then
+    gsettings set org.gnome.desktop.background picture-uri-dark "$uri"
+  fi
+}
+
+cinnamon_get() {
+  uri_to_path "$(gsettings get org.cinnamon.desktop.background picture-uri 2>/dev/null || true)"
+}
+
+cinnamon_set() {
+  gsettings set org.cinnamon.desktop.background picture-options 'zoom' || true
+  gsettings set org.cinnamon.desktop.background picture-uri "$(path_to_uri "$1")"
+}
+
+mate_get() {
+  uri_to_path "$(gsettings get org.mate.background picture-filename 2>/dev/null || true)"
+}
+
+mate_set() {
+  gsettings set org.mate.background picture-options 'zoom' || true
+  gsettings set org.mate.background picture-filename "$1"
+}
+
+xfce_properties() {
+  xfconf-query -c xfce4-desktop -l 2>/dev/null | grep '/last-image$' || true
+}
+
+xfce_get() {
+  local prop
+  while IFS= read -r prop; do
+    [[ -n "$prop" ]] || continue
+    xfconf-query -c xfce4-desktop -p "$prop" 2>/dev/null || echo ""
+  done < <(xfce_properties)
+}
+
+xfce_set() {
+  local image_file="$1"
+  local prop found=0
+
+  while IFS= read -r prop; do
+    [[ -n "$prop" ]] || continue
+    found=1
+    xfconf-query -c xfce4-desktop -p "$prop" -s "$image_file"
+    # 5 = zoomed
+    xfconf-query -c xfce4-desktop -p "${prop%/last-image}/image-style" -s 5 >/dev/null 2>&1 || true
+  done < <(xfce_properties)
+
+  if (( found == 0 )); then
+    echo "Could not find any Xfce desktop backdrop properties to update."
+    return 1
+  fi
+}
+
+# Runs a Plasma desktop script and prints what it print()s.
+plasma_eval() {
+  local reply
+  reply="$(busctl --user --json=short call org.kde.plasmashell /PlasmaShell \
+    org.kde.PlasmaShell evaluateScript s "$1" 2>/dev/null)" || return 1
+
+  python3 -c 'import json, sys; print(json.loads(sys.argv[1])["data"][0])' "$reply"
+}
+
+kde_appletsrc_get() {
+  local rc="${XDG_CONFIG_HOME:-$HOME/.config}/plasma-org.kde.plasma.desktop-appletsrc"
+  [[ -f "$rc" ]] || return 0
+
+  python3 - "$rc" <<'PY'
+import sys
+section = ""
+with open(sys.argv[1], encoding="utf-8", errors="replace") as f:
+    for line in f:
+        line = line.strip()
+        if line.startswith("["):
+            section = line
+        elif section.endswith("[Wallpaper][org.kde.image][General]") and line.startswith("Image="):
+            print(line[len("Image="):])
+PY
+}
+
+kde_get() {
+  local raw line
+  local script='var out = [];
+var ds = desktops();
+for (var i = 0; i < ds.length; i++) {
+  var d = ds[i];
+  if (d.wallpaperPlugin !== "org.kde.image") { out.push("(not an image wallpaper)"); continue; }
+  d.currentConfigGroup = ["Wallpaper", "org.kde.image", "General"];
+  out.push(String(d.readConfig("Image")));
+}
+print(out.join("\n"));'
+
+  raw="$(plasma_eval "$script" || true)"
+  if [[ -z "$raw" ]]; then
+    raw="$(kde_appletsrc_get || true)"
+  fi
+
+  while IFS= read -r line; do
+    [[ -n "$line" ]] || continue
+    uri_to_path "$line"
+  done <<< "$raw"
+}
+
+kde_set() {
+  local image_file="$1"
+
+  if command -v plasma-apply-wallpaperimage >/dev/null 2>&1; then
+    if plasma-apply-wallpaperimage "$image_file" >/dev/null; then
+      return 0
+    fi
+    echo "plasma-apply-wallpaperimage failed; trying the Plasma scripting API directly."
+  fi
+
+  local uri
+  uri="$(path_to_uri "$image_file")"
+  # The URI is percent-encoded, so it contains no quote characters.
+  plasma_eval "var ds = desktops();
+for (var i = 0; i < ds.length; i++) {
+  ds[i].wallpaperPlugin = \"org.kde.image\";
+  ds[i].currentConfigGroup = [\"Wallpaper\", \"org.kde.image\", \"General\"];
+  ds[i].writeConfig(\"Image\", \"$uri\");
+}" >/dev/null
+}
+
+get_current_wallpapers() {
+  case "$DESKTOP" in
+    gnome)    gnome_get ;;
+    kde)      kde_get ;;
+    cinnamon) cinnamon_get ;;
+    mate)     mate_get ;;
+    xfce)     xfce_get ;;
+  esac
+}
+
+get_current_wallpaper() {
+  get_current_wallpapers 2>/dev/null | head -n 1 || true
+}
+
+# Succeeds only if every reported wallpaper is the expected image.
+wallpaper_is_set() {
+  local expected="$1"
+  local current_all line seen=0
+
+  current_all="$(get_current_wallpapers 2>/dev/null || true)"
+
+  while IFS= read -r line; do
+    [[ -n "$line" ]] || continue
+    seen=1
+    if [[ "$line" != "$expected" ]]; then
+      return 1
+    fi
+  done <<< "$current_all"
+
+  (( seen == 1 ))
+}
+
+set_wallpaper() {
+  local image_file="$1"
+
+  case "$DESKTOP" in
+    gnome)    gnome_set "$image_file" || true ;;
+    kde)      kde_set "$image_file" || true ;;
+    cinnamon) cinnamon_set "$image_file" || true ;;
+    mate)     mate_set "$image_file" || true ;;
+    xfce)     xfce_set "$image_file" || true ;;
+  esac
+
+  sleep 1
+
+  if wallpaper_is_set "$image_file"; then
+    return 0
+  fi
+
+  echo "Wallpaper setter did not verify."
+  echo "Desktop:  $DESKTOP"
+  echo "Expected: $image_file"
+  echo "Current:"
+  get_current_wallpapers 2>/dev/null | sed 's/^/  /' || true
+  return 1
+}
+
+# ---------------------------------------------------------------------------
+# Image checks and info note
+# ---------------------------------------------------------------------------
+
+is_valid_image() {
+  local file="$1"
+  local size magic
+
+  [[ -f "$file" ]] || return 1
+
+  size="$(stat -c %s "$file" 2>/dev/null || echo 0)"
+  (( size > 10240 )) || return 1
+
+  magic="$(head -c 3 "$file" | od -An -tx1 | tr -d ' \n')"
+  case "$magic" in
+    ffd8ff) return 0 ;;   # JPEG
+    89504e) return 0 ;;   # PNG
+  esac
+
+  return 1
+}
+
+write_info_file() {
+  local json_file="$1"
+  local end_date="$2"
+  local image_file="$3"
+
+  if [[ ! -f "$json_file" || -z "$end_date" ]]; then
+    return 0
+  fi
+
+  local title copyright copyright_link info_file
+
+  title="$(json_field "$json_file" title)"
+  copyright="$(json_field "$json_file" copyright)"
+  copyright_link="$(json_field "$json_file" copyrightlink)"
+
+  info_file="$WALLPAPER_DIR/bing-$end_date-info.txt"
+
+  cat > "$info_file" <<INFO
+Bing wallpaper of the day
+
+Date: $end_date
+Market: $MARKET
+Image file: $image_file
+
+Title:
+${title:-Unavailable}
+
+Copyright:
+${copyright:-Unavailable}
+
+Source:
+${copyright_link:-Unavailable}
+INFO
+}
+
+get_current_info_file() {
+  local end_date info_file
+
+  if [[ -f "$JSON_FILE" ]]; then
+    end_date="$(json_field "$JSON_FILE" enddate)"
+    if [[ -n "$end_date" ]]; then
+      info_file="$WALLPAPER_DIR/bing-$end_date-info.txt"
+      if [[ -f "$info_file" ]]; then
+        echo "$info_file"
+        return 0
+      fi
+    fi
+  fi
+
+  local -a info_files=()
+  local candidate
+  for candidate in "$WALLPAPER_DIR"/bing-*-info.txt; do
+    [[ -f "$candidate" ]] && info_files+=("$candidate")
+  done
+
+  if (( ${#info_files[@]} > 0 )); then
+    echo "${info_files[-1]}"
+  fi
+}
+
+find_image_for_date() {
+  local end_date="$1"
+
+  if [[ -f "$WALLPAPER_DIR/bing-$end_date-UHD.jpg" ]]; then
+    echo "$WALLPAPER_DIR/bing-$end_date-UHD.jpg"
+  elif [[ -f "$WALLPAPER_DIR/bing-$end_date.jpg" ]]; then
+    echo "$WALLPAPER_DIR/bing-$end_date.jpg"
+  fi
+}
+
+# ---------------------------------------------------------------------------
+# Help text
+# ---------------------------------------------------------------------------
+
+print_usage() {
+  cat <<USAGE
+Usage:
+  bing-wallpaper [command]
+
+Commands:
+  bing-wallpaper
+      Run the updater normally.
+
+  bing-wallpaper status
+      Show whether updates are enabled, the current market, the latest recorded
+      Bing image date, the detected desktop, the current wallpaper path, and the
+      info file path.
+
+  bing-wallpaper about
+      Show project, repository, license, and platform information.
+
+  bing-wallpaper info
+      Print the current Bing image information note.
+
+  bing-wallpaper logs
+      Show recent updater output from the systemd journal.
+
+  bing-wallpaper market
+      Show the current Bing market.
+
+  bing-wallpaper market list
+      Show supported Bing markets.
+
+  bing-wallpaper market MARKET
+      Change the Bing market, clear the success marker, and request an
+      immediate updater run.
+
+  bing-wallpaper market reset
+      Reset to the default market.
+
+  bing-wallpaper interval
+      Show the current automatic check interval.
+
+  bing-wallpaper interval SECONDS
+      Change how often the systemd timer checks the wallpaper. Minimum: 60 seconds.
+
+  bing-wallpaper interval reset
+      Reset the automatic check interval to 600 seconds.
+
+  bing-wallpaper disable
+      Pause automatic wallpaper updates without uninstalling.
+
+  bing-wallpaper enable
+      Re-enable updates and request an immediate updater run.
+
+USAGE
+}
+
+print_market_usage() {
+  cat <<USAGE
+Usage:
+  bing-wallpaper market
+  bing-wallpaper market MARKET
+  bing-wallpaper market list
+  bing-wallpaper market reset
+
+Show or change the Bing market.
+
+Examples:
+  bing-wallpaper market
+  bing-wallpaper market en-GB
+  bing-wallpaper market en-US
+  bing-wallpaper market fr-FR
+  bing-wallpaper market de-DE
+  bing-wallpaper market list
+  bing-wallpaper market reset
+
+Market format:
+  language-REGION
+
+Examples:
+  en-GB   United Kingdom English
+  en-US   United States English
+  fr-FR   France French
+  de-DE   Germany German
+  ja-JP   Japan Japanese
+
+Changing market clears the last successful update marker and requests an
+immediate updater run.
+USAGE
+}
+
+print_info_usage() {
+  cat <<USAGE
+Usage:
+  bing-wallpaper info
+
+Print the current Bing image information note.
+
+The note is stored beside the downloaded wallpaper using this pattern:
+
+  bing-YYYYMMDD-info.txt
+
+Example:
+
+  $WALLPAPER_DIR/bing-20260623-info.txt
+
+The note contains the date, market, image file path, title, copyright/credit,
+and source link from Bing metadata.
+USAGE
+}
+
+print_status_usage() {
+  cat <<USAGE
+Usage:
+  bing-wallpaper status
+
+Show the current updater state.
+
+It reports:
+  status enabled/disabled
+  current market
+  last successful update date
+  latest recorded Bing image date
+  detected desktop environment
+  systemd timer state
+  current wallpaper path
+  image info file path
+USAGE
+}
+
+print_interval_usage() {
+  cat <<USAGE
+Usage:
+  bing-wallpaper interval
+  bing-wallpaper interval SECONDS
+  bing-wallpaper interval reset
+
+Show or change how often the systemd user timer checks the wallpaper.
+
+Default: 600 seconds
+Minimum: 60 seconds
+Recommended: 120-600 seconds
+USAGE
+}
+
+print_enable_usage() {
+  cat <<USAGE
+Usage:
+  bing-wallpaper enable
+
+Re-enable automatic wallpaper updates.
+
+This removes the disabled marker and requests an immediate scheduler run.
+
+On Linux, this starts the bing-wallpaper systemd user service.
+
+Use this after:
+
+  bing-wallpaper disable
+USAGE
+}
+
+print_disable_usage() {
+  cat <<USAGE
+Usage:
+  bing-wallpaper disable
+
+Pause automatic wallpaper updates without uninstalling.
+
+When disabled:
+  scheduled runs exit immediately
+  the current wallpaper is left unchanged
+  the systemd timer remains installed
+
+Re-enable with:
+
+  bing-wallpaper enable
+USAGE
+}
+
+print_logs_usage() {
+  cat <<USAGE
+Usage:
+  bing-wallpaper logs [LINES]
+
+Show recent output from the bing-wallpaper systemd user service.
+
+Default: 50 lines
+USAGE
+}
+
+# ---------------------------------------------------------------------------
+# Commands
+# ---------------------------------------------------------------------------
+
+case "${1:-run}" in
+  enable)
+    if is_help_arg "${2:-}"; then
+      print_enable_usage
+      exit 0
+    fi
+
+    rm -f "$DISABLED_FILE"
+    echo "Bing wallpaper updates enabled."
+    echo "Triggering a systemd run now."
+    request_run
+    ;;
+
+  disable)
+    if is_help_arg "${2:-}"; then
+      print_disable_usage
+      exit 0
+    fi
+
+    date -u +"%Y-%m-%dT%H:%M:%SZ" > "$DISABLED_FILE"
+    echo "Bing wallpaper updates disabled."
+    echo "Current wallpaper has not been changed."
+    echo "Run this to re-enable:"
+    echo "  bing-wallpaper enable"
+    exit 0
+    ;;
+
+  market)
+    if is_help_arg "${2:-}"; then
+      print_market_usage
+      exit 0
+    fi
+
+    if [[ $# -lt 2 ]]; then
+      echo "Current market: $MARKET"
+      echo
+      echo "Change market with:"
+      echo "  bing-wallpaper market en-US"
+      echo "  bing-wallpaper market en-GB"
+      echo
+      echo "Reset to default with:"
+      echo "  bing-wallpaper market reset"
+      exit 0
+    fi
+
+    NEW_MARKET="$2"
+
+    if [[ "$NEW_MARKET" == "list" ]]; then
+      print_market_list
+      exit 0
+    fi
+
+    if [[ "$NEW_MARKET" == "reset" ]]; then
+      rm -f "$MARKET_FILE"
+      MARKET="$DEFAULT_MARKET"
+      echo "Market reset to default: $MARKET"
+    elif ! is_valid_market "$NEW_MARKET"; then
+      echo "Invalid or unsupported market: $NEW_MARKET"
+      echo
+      print_market_list
+      exit 2
+    else
+      echo "$NEW_MARKET" > "$MARKET_FILE"
+      MARKET="$NEW_MARKET"
+      echo "Market set to: $MARKET"
+    fi
+
+    rm -f "$SUCCESS_FILE"
+    echo "Cleared last successful update marker so the new market can update immediately."
+    echo "Requesting an updater run now."
+    request_run
+    ;;
+
+  interval)
+    if is_help_arg "${2:-}"; then
+      print_interval_usage
+      exit 0
+    fi
+
+    if [[ $# -lt 2 ]]; then
+      echo "Current interval: $(get_interval_seconds) seconds"
+      echo
+      echo "Change interval with:"
+      echo "  bing-wallpaper interval 120"
+      echo
+      echo "Reset to default with:"
+      echo "  bing-wallpaper interval reset"
+      exit 0
+    fi
+
+    if [[ "$2" == "reset" ]]; then
+      rm -f "$INTERVAL_FILE"
+      echo "Interval reset to default: $DEFAULT_INTERVAL_SECONDS seconds"
+      reload_timer_interval
+      exit 0
+    fi
+
+    case "$2" in
+      ''|*[!0-9]*)
+        echo "Invalid interval: $2"
+        echo
+        print_interval_usage
+        exit 2
+        ;;
+    esac
+
+    if (( 10#$2 < MIN_INTERVAL_SECONDS )); then
+      echo "Invalid interval: $2"
+      echo "Minimum interval is $MIN_INTERVAL_SECONDS seconds."
+      exit 2
+    fi
+
+    echo "$((10#$2))" > "$INTERVAL_FILE"
+    echo "Interval set to: $((10#$2)) seconds"
+    reload_timer_interval
+    exit 0
+    ;;
+
+  about)
+    echo "bing-wallpaper"
+    echo "Repository: $PROJECT_REPO"
+    echo "License: MIT"
+    echo "Platform: Linux"
+    exit 0
+    ;;
+
+  logs)
+    if is_help_arg "${2:-}"; then
+      print_logs_usage
+      exit 0
+    fi
+
+    LINES_TO_SHOW="${2:-50}"
+    case "$LINES_TO_SHOW" in
+      ''|*[!0-9]*) LINES_TO_SHOW=50 ;;
+    esac
+
+    exec journalctl --user -u "$SERVICE_NAME" -n "$LINES_TO_SHOW" --no-pager
+    ;;
+
+  info)
+    if is_help_arg "${2:-}"; then
+      print_info_usage
+      exit 0
+    fi
+
+    INFO_FILE="$(get_current_info_file)"
+
+    if [[ -z "$INFO_FILE" && -f "$JSON_FILE" ]]; then
+      INFO_END_DATE="$(json_field "$JSON_FILE" enddate)"
+
+      if [[ -n "$INFO_END_DATE" ]]; then
+        write_info_file "$JSON_FILE" "$INFO_END_DATE" "$(find_image_for_date "$INFO_END_DATE")"
+        INFO_FILE="$(get_current_info_file)"
+      fi
+    fi
+
+    if [[ -n "$INFO_FILE" && -f "$INFO_FILE" ]]; then
+      cat "$INFO_FILE"
+      exit 0
+    fi
+
+    echo "No Bing wallpaper info file found yet."
+    exit 1
+    ;;
+
+  status)
+    if is_help_arg "${2:-}"; then
+      print_status_usage
+      exit 0
+    fi
+
+    if [[ -f "$DISABLED_FILE" ]]; then
+      echo "Status: disabled"
+      echo "Disabled marker: $DISABLED_FILE"
+      echo "Disabled since: $(cat "$DISABLED_FILE" 2>/dev/null || echo unknown)"
+      echo
+      echo "Run this to re-enable:"
+      echo "  bing-wallpaper enable"
+    else
+      echo "Status: enabled"
+      echo "Updates are allowed."
+    fi
+
+    echo "Current market: $MARKET"
+
+    if [[ -f "$SUCCESS_FILE" ]]; then
+      echo "Last successful update: $(cat "$SUCCESS_FILE")"
+    else
+      echo "Last successful update: none recorded"
+    fi
+
+    if [[ -f "$JSON_FILE" ]]; then
+      END_DATE="$(json_field "$JSON_FILE" enddate)"
+      if [[ -n "$END_DATE" ]]; then
+        echo "Latest recorded Bing image date: $END_DATE"
+      fi
+    fi
+
+    DESKTOP="$(detect_desktop || true)"
+    echo "Desktop: ${DESKTOP:-not detected}"
+
+    if systemd_units_installed; then
+      echo "systemd timer: $(systemctl --user is-active "$TIMER_NAME" 2>/dev/null || true) (check interval $(get_interval_seconds) seconds)"
+    else
+      echo "systemd timer: not installed"
+    fi
+
+    if [[ -n "$DESKTOP" ]]; then
+      CURRENT_WALLPAPER="$(get_current_wallpaper)"
+      if [[ -n "$CURRENT_WALLPAPER" ]]; then
+        echo "Current wallpaper: $CURRENT_WALLPAPER"
+      fi
+    fi
+
+    INFO_FILE="$(get_current_info_file)"
+    if [[ -n "$INFO_FILE" ]]; then
+      echo "Info file: $INFO_FILE"
+    fi
+
+    exit 0
+    ;;
+
+  run|"")
+    ;;
+
+  -h|-help|--help|help)
+    print_usage
+    exit 0
+    ;;
+
+  *)
+    echo "Unknown command: $1"
+    echo
+    print_usage
+    exit 2
+    ;;
+esac
+
+# ---------------------------------------------------------------------------
+# Normal updater run
+# ---------------------------------------------------------------------------
+
+if [[ -f "$DISABLED_FILE" ]]; then
+  echo "Bing wallpaper updates are disabled. Leaving wallpaper unchanged."
+  echo "Run this to re-enable:"
+  echo "  bing-wallpaper enable"
+  exit 0
+fi
+
+for dependency in curl python3; do
+  if ! command -v "$dependency" >/dev/null 2>&1; then
+    echo "Missing required command: $dependency"
+    echo "Install it with: sudo dnf install $dependency"
+    exit 1
+  fi
+done
+
+require_desktop
+
+TODAY="$(date +%F)"
+LAST_SUCCESS="$(cat "$SUCCESS_FILE" 2>/dev/null || true)"
+
+EXPECTED_IMAGE=""
+EXPECTED_END_DATE=""
+
+if [[ -f "$JSON_FILE" ]]; then
+  EXPECTED_END_DATE="$(json_field "$JSON_FILE" enddate)"
+
+  if [[ -n "$EXPECTED_END_DATE" ]]; then
+    EXPECTED_IMAGE="$(find_image_for_date "$EXPECTED_END_DATE")"
+  fi
+fi
+
+if [[ "$LAST_SUCCESS" == "$TODAY" && -n "$EXPECTED_IMAGE" ]]; then
+  if wallpaper_is_set "$EXPECTED_IMAGE"; then
+    write_info_file "$JSON_FILE" "$EXPECTED_END_DATE" "$EXPECTED_IMAGE"
+    echo "Wallpaper already successfully updated today ($TODAY). Local image exists and is currently set: $EXPECTED_IMAGE. Leaving as-is."
+    exit 0
+  fi
+
+  echo "Today's Bing wallpaper exists, but the desktop is not using it. Restoring wallpaper."
+  echo "Expected: $EXPECTED_IMAGE"
+  echo "Current:  $(get_current_wallpaper)"
+
+  if ! set_wallpaper "$EXPECTED_IMAGE"; then
+    echo "Could not restore Bing wallpaper. Not marking this run as successful."
+    exit 1
+  fi
+
+  echo "$TODAY" > "$SUCCESS_FILE"
+  write_info_file "$JSON_FILE" "$EXPECTED_END_DATE" "$EXPECTED_IMAGE"
+  echo "Restored wallpaper to $EXPECTED_IMAGE"
+  exit 0
+fi
+
+if [[ "$LAST_SUCCESS" == "$TODAY" ]]; then
+  echo "Today was marked successful, but the local Bing wallpaper file is missing. Re-downloading."
+fi
+
+TMP_JSON="$WALLPAPER_DIR/.latest.$$.json"
+TMP_IMAGE="$WALLPAPER_DIR/.bing.$$.jpg"
+
+cleanup_tmp() {
+  rm -f "$TMP_JSON" "$TMP_IMAGE"
+}
+trap cleanup_tmp EXIT
+
+API_URL="$BING_BASE_URL/HPImageArchive.aspx?format=js&uhd=1&idx=0&n=1&mkt=$MARKET"
+
+if ! curl -fsSL --connect-timeout 15 --max-time 60 "$API_URL" -o "$TMP_JSON"; then
+  echo "Could not download Bing metadata (no network yet?). Will retry on the next run."
+  exit 1
+fi
+
+URL_BASE="$(json_field "$TMP_JSON" urlbase)"
+END_DATE="$(json_field "$TMP_JSON" enddate)"
+
+if [[ -z "$URL_BASE" || -z "$END_DATE" ]]; then
+  echo "Bing metadata did not contain an image. Leaving wallpaper unchanged."
+  exit 1
+fi
+
+UHD_URL="$BING_BASE_URL${URL_BASE}_UHD.jpg"
+IMAGE_FILE="$WALLPAPER_DIR/bing-$END_DATE-UHD.jpg"
+
+if ! curl -fsSL --connect-timeout 15 --max-time 120 "$UHD_URL" -o "$TMP_IMAGE" || ! is_valid_image "$TMP_IMAGE"; then
+  rm -f "$TMP_IMAGE"
+  IMAGE_PATH="$(json_field "$TMP_JSON" url)"
+  IMAGE_URL="$BING_BASE_URL$IMAGE_PATH"
+  IMAGE_FILE="$WALLPAPER_DIR/bing-$END_DATE.jpg"
+  curl -fsSL --connect-timeout 15 --max-time 120 "$IMAGE_URL" -o "$TMP_IMAGE" || true
+fi
+
+if ! is_valid_image "$TMP_IMAGE"; then
+  echo "Downloaded file was not a valid image. Leaving wallpaper unchanged."
+  exit 1
+fi
+
+mv "$TMP_JSON" "$JSON_FILE"
+mv "$TMP_IMAGE" "$IMAGE_FILE"
+
+if ! set_wallpaper "$IMAGE_FILE"; then
+  echo "Wallpaper was downloaded, but the desktop did not confirm it was set."
+  echo "Not marking today as successful so the systemd timer can retry later."
+  exit 1
+fi
+
+echo "$TODAY" > "$SUCCESS_FILE"
+write_info_file "$JSON_FILE" "$END_DATE" "$IMAGE_FILE"
+
+for old_image in "$WALLPAPER_DIR"/bing-*.jpg; do
+  [[ -f "$old_image" ]] || continue
+  if [[ "$old_image" != "$IMAGE_FILE" ]]; then
+    rm -f -- "$old_image"
+  fi
+done
+
+INFO_FILE="$WALLPAPER_DIR/bing-$END_DATE-info.txt"
+for old_info in "$WALLPAPER_DIR"/bing-*-info.txt; do
+  [[ -f "$old_info" ]] || continue
+  if [[ "$old_info" != "$INFO_FILE" ]]; then
+    rm -f -- "$old_info"
+  fi
+done
+
+echo "Set wallpaper to $IMAGE_FILE"
+echo "Marked $TODAY as successfully updated."
+echo "Old Bing wallpapers cleaned up."
+
+if command -v file >/dev/null 2>&1; then
+  file -b "$IMAGE_FILE" | grep -oE '[0-9]+ ?x ?[0-9]+' | tail -n 1 || true
+fi

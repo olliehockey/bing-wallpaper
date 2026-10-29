@@ -1,0 +1,18 @@
+[Unit]
+Description=Keep the Bing wallpaper of the day set
+Documentation=https://github.com/olliehockey/bing-wallpaper
+
+[Timer]
+# Shortly after login / timer start.
+OnActiveSec=30s
+# Then every check interval after the previous run finished (changed with
+# `bing-wallpaper interval SECONDS`).
+OnUnitInactiveSec=__INTERVAL__s
+# And just after midnight, catching up if the machine was asleep.
+OnCalendar=*-*-* 00:00:30
+Persistent=true
+AccuracySec=10s
+Unit=bing-wallpaper.service
+
+[Install]
+WantedBy=timers.target

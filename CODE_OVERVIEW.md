@@ -7,6 +7,9 @@ This document describes how `bing-wallpaper` is organised and how the updater wo
     macos/
       macOS installer, uninstaller, LaunchAgent template, and updater script
 
+    linux/
+      Linux installer, uninstaller, systemd unit templates, and updater script
+
     windows/
       Windows installer, uninstaller, command launcher, and updater script
 
@@ -26,13 +29,17 @@ macOS installation is done from:
 
     macos/install.sh
 
+Linux installation is done from:
+
+    linux/install.sh
+
 Windows installation is done from:
 
     windows/install.ps1
 
 ## Shared behaviour
 
-Both platform implementations follow the same overall workflow.
+All platform implementations follow the same overall workflow.
 
 On each normal run:
 
@@ -81,6 +88,40 @@ The LaunchAgent template lives at:
 
 The script uses Bing's image metadata endpoint, downloads the image, validates it with `sips`, and sets the wallpaper using `desktoppr` when available, with an AppleScript fallback.
 
+## Linux implementation
+
+The Linux updater is:
+
+    linux/scripts/bing-wallpaper-linux
+
+It is written as a bash script and needs only `curl`, `python3` (for JSON and URI handling) and systemd, all present on a default Fedora install.
+
+The Linux installer copies it to:
+
+    ~/.local/bin/bing-wallpaper-linux
+
+and creates the user-facing command:
+
+    ~/.local/bin/bing-wallpaper
+
+Automatic runs are handled by a systemd user service and timer:
+
+    ~/.config/systemd/user/bing-wallpaper.service
+    ~/.config/systemd/user/bing-wallpaper.timer
+
+The templates live in `linux/systemd/`. The service is pulled in by `graphical-session.target` so it runs at login on GNOME and KDE Plasma. The timer runs it 30 seconds after the timer starts, just after midnight (catching up after sleep), and every check interval after the previous run finished.
+
+The desktop is detected from `XDG_CURRENT_DESKTOP`, falling back to looking for the user's desktop shell process, because systemd user services do not always inherit that variable. The wallpaper is set and verified with:
+
+- GNOME / Budgie: `gsettings` (`picture-uri` and `picture-uri-dark`)
+- KDE Plasma: `plasma-apply-wallpaperimage`, verified through the Plasma scripting API over D-Bus (`busctl`), falling back to reading `plasma-org.kde.plasma.desktop-appletsrc`
+- Cinnamon and MATE: `gsettings`
+- Xfce: `xfconf-query`, for every monitor and workspace
+
+Downloaded images are validated by checking their JPEG/PNG signature and size.
+
+If no supported desktop session is running, the updater exits with code 75, which the service treats as success so the unit is not marked failed; the timer retries later.
+
 ## Windows implementation
 
 The Windows updater is:
@@ -121,6 +162,8 @@ This removes the marker file and immediately requests a scheduler run.
 
 On macOS, enable requests a LaunchAgent kickstart.
 
+On Linux, enable starts the systemd user service.
+
 On Windows, enable starts the Scheduled Task.
 
 If the scheduler entry is not available, the updater falls back to running directly.
@@ -132,6 +175,11 @@ The updater stores state in the user's wallpaper folder.
 On macOS:
 
     ~/Pictures/Bing Wallpaper
+
+On Linux:
+
+    ~/Pictures/Bing Wallpaper
+    (or the localised folder from `xdg-user-dir PICTURES`)
 
 On Windows:
 
@@ -152,7 +200,7 @@ Important files:
 
 The project is designed to keep the current Bing wallpaper, not build a long-term archive.
 
-After a successful update, old `bing-*.jpg` files are removed from the wallpaper folder.
+After a successful update, old `bing-*.jpg` files and old info notes are removed from the wallpaper folder.
 
 ## Image information note
 

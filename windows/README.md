@@ -14,7 +14,11 @@ The Windows version uses:
 Open PowerShell from the repository root, then run:
 
     cd windows
-    .\install.ps1
+    powershell -ExecutionPolicy Bypass -File .\install.ps1
+
+Windows blocks unsigned scripts by default, so plain `.\install.ps1` usually fails with "running scripts is disabled on this system". The command above allows it for this one run only.
+
+No administrator rights are needed.
 
 The installer copies the updater to:
 
@@ -52,7 +56,7 @@ If updates are disabled, scheduled runs exit immediately and leave the wallpaper
 From the repository root:
 
     cd windows
-    .\uninstall.ps1
+    powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
 
 The uninstaller removes the scheduled task and installed command files.
 

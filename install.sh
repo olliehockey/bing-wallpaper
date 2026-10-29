@@ -1,4 +1,4 @@
-#!/bin/zsh
+#!/usr/bin/env bash
 set -euo pipefail
 
 OS_NAME="$(uname -s 2>/dev/null || echo unknown)"
@@ -22,7 +22,7 @@ case "$OS_NAME" in
     echo "To install the Windows version, run from PowerShell:"
     echo
     echo "  cd windows"
-    echo "  .\\install.ps1"
+    echo "  powershell -ExecutionPolicy Bypass -File .\\install.ps1"
     ;;
 
   Linux)
@@ -32,11 +32,14 @@ case "$OS_NAME" in
       echo "Do not install from WSL. Use PowerShell on Windows instead:"
       echo
       echo "  cd windows"
-      echo "  .\\install.ps1"
+      echo "  powershell -ExecutionPolicy Bypass -File .\\install.ps1"
     else
       echo "Detected platform: Linux"
       echo
-      echo "Linux is not currently supported by this repo."
+      echo "To install the Linux version, run:"
+      echo
+      echo "  cd linux"
+      echo "  ./install.sh"
     fi
     ;;
 
@@ -46,7 +49,8 @@ case "$OS_NAME" in
     echo "Choose explicitly:"
     echo
     echo "  macOS:   cd macos && ./install.sh"
-    echo "  Windows: cd windows; .\\install.ps1"
+    echo "  Linux:   cd linux && ./install.sh"
+    echo "  Windows: cd windows; powershell -ExecutionPolicy Bypass -File .\\install.ps1"
     ;;
 esac
 

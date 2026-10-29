@@ -4,7 +4,7 @@
 
 This project is not a port of the GNOME extension and does not reuse its codebase.
 
-The macOS and Windows implementations in this repository are separate platform-specific implementations built around each operating system's own scheduling and wallpaper mechanisms.
+The macOS, Linux and Windows implementations in this repository are separate platform-specific implementations built around each operating system's own scheduling and wallpaper mechanisms.
 
 ## Bing images
 
@@ -14,4 +14,4 @@ Bing images are subject to their own copyright and usage terms. They should be u
 
 ## Disclaimer
 
-This project is unofficial and is not affiliated with Microsoft, Bing, GNOME, Apple, or Microsoft Windows.
+This project is unofficial and is not affiliated with Microsoft, Bing, GNOME, KDE, Fedora, Red Hat, Apple, or Microsoft Windows.

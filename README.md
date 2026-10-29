@@ -1,6 +1,6 @@
 # bing-wallpaper
 
-Cross-platform Bing wallpaper updater for macOS and Windows.
+Cross-platform Bing wallpaper updater for macOS, Linux (Fedora) and Windows.
 
 The project downloads Bing's daily image of the day, saves it locally, and sets it as the desktop wallpaper.
 
@@ -9,9 +9,12 @@ When enabled, it behaves like a small wallpaper manager: it retries until today'
 ## Supported platforms
 
 - macOS
+- Linux (built for Fedora: GNOME, KDE Plasma, Cinnamon, MATE, Xfce)
 - Windows
 
 The macOS version has been tested locally.
+
+The Linux version has been linted with ShellCheck and tested against simulated GNOME, KDE Plasma, Cinnamon, MATE and Xfce desktops, but still needs end-to-end testing on a real Fedora install.
 
 The Windows version has been syntax-checked with PowerShell, but still needs end-to-end testing on a real Windows machine.
 
@@ -26,12 +29,17 @@ For macOS:
     cd macos
     ./install.sh
 
+For Linux:
+
+    cd linux
+    ./install.sh
+
 For Windows:
 
     cd windows
-    .\install.ps1
+    powershell -ExecutionPolicy Bypass -File .\install.ps1
 
-The macOS installer does not install Windows files, and the Windows installer does not install macOS files.
+Each installer only installs its own platform's files.
 
 ## macOS install
 
@@ -48,12 +56,32 @@ It also installs a LaunchAgent:
 
     ~/Library/LaunchAgents/com.bing-wallpaper-macos.agent.plist
 
+## Linux install
+
+From the repository root, as your normal user (not with sudo):
+
+    cd linux
+    ./install.sh
+
+The Linux installer creates:
+
+    ~/.local/bin/bing-wallpaper
+
+It also installs a systemd user service and timer:
+
+    ~/.config/systemd/user/bing-wallpaper.service
+    ~/.config/systemd/user/bing-wallpaper.timer
+
+See `linux/README.md` for supported desktops and details.
+
 ## Windows install
 
 From PowerShell:
 
     cd windows
-    .\install.ps1
+    powershell -ExecutionPolicy Bypass -File .\install.ps1
+
+`-ExecutionPolicy Bypass` is needed because Windows blocks unsigned scripts by default.
 
 The Windows installer creates a user-level Scheduled Task called:
 
@@ -65,7 +93,7 @@ It also installs a command called:
 
 ## Commands
 
-After installation, both platforms support:
+After installation, all platforms support:
 
     bing-wallpaper
     bing-wallpaper status
@@ -88,7 +116,7 @@ When disabled:
 
 - scheduled runs exit immediately
 - the current wallpaper is left unchanged
-- the LaunchAgent or Scheduled Task can remain installed
+- the LaunchAgent, systemd timer or Scheduled Task can remain installed
 
 Re-enable with:
 
@@ -99,6 +127,7 @@ On re-enable, the updater immediately requests a scheduler run.
 ## Repository layout
 
     macos/      macOS implementation
+    linux/      Linux implementation
     windows/    Windows implementation
 
 ## Attribution
@@ -109,7 +138,7 @@ It is not a port of that extension and does not reuse its codebase.
 
 ## Disclaimer
 
-This project is unofficial and is not affiliated with Microsoft, Bing, GNOME, Apple, or Microsoft Windows.
+This project is unofficial and is not affiliated with Microsoft, Bing, GNOME, KDE, Fedora, Red Hat, Apple, or Microsoft Windows.
 
 Bing images are subject to their own copyright and usage terms. They should be used as wallpapers only.
 
@@ -193,4 +222,4 @@ Run:
     bing-wallpaper interval 120
     bing-wallpaper interval reset
 
-The default interval is 600 seconds. The minimum supported interval is 60 seconds. A shorter interval can help if macOS occasionally restores an old wallpaper after display, Space, or AirPlay changes.
+The default interval is 600 seconds. The minimum supported interval is 60 seconds. A shorter interval can help if the system occasionally restores an old wallpaper (for example after display, Space, or AirPlay changes on macOS).
