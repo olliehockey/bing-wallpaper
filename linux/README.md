@@ -80,6 +80,10 @@ If the desktop wallpaper is changed, it restores the Bing wallpaper.
 
 If updates are disabled, scheduled runs exit immediately and leave the wallpaper unchanged.
 
+On GNOME, the wallpaper is re-applied once each time you log in (about 20 seconds after login, once extensions have loaded). GNOME sometimes fails to draw the wallpaper at login and shows a plain background colour instead, even though the setting is correct; re-applying it forces a redraw.
+
+Just after midnight Bing can still be serving yesterday's image. The updater keeps that image set but does not count the day as done until Bing publishes today's image, so the new picture appears as soon as it is available.
+
 If no supported desktop session is running yet (for example straight after boot, before login), the run exits quietly and the timer tries again later.
 
 ## Uninstall
