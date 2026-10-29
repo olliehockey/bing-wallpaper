@@ -120,8 +120,6 @@ The desktop is detected from `XDG_CURRENT_DESKTOP`, falling back to looking for 
 
 Downloaded images are validated by checking their JPEG/PNG signature and size.
 
-On GNOME, the first run in each new login (detected by a new `gnome-shell` process ID, stored in `.session`) waits until GNOME Shell has been running for 20 seconds, then resets and re-applies the wallpaper setting. GNOME can fail to draw the wallpaper at login and fall back to its plain `primary-color`, and setting the same value again is ignored, so the reset forces it to reload the image.
-
 Success is recorded only when Bing's `startdate` for the image is today. Just after midnight Bing may still return yesterday's image; the updater keeps it set, leaves the day unmarked, and fetches the metadata again on the next run until today's image appears.
 
 If no supported desktop session is running, the updater exits with code 75, which the service treats as success so the unit is not marked failed; the timer retries later.
@@ -182,8 +180,10 @@ On macOS:
 
 On Linux:
 
-    ~/Pictures/Bing Wallpaper
+    ~/Pictures/Bing-Wallpaper
     (or the localised folder from `xdg-user-dir PICTURES`)
+
+The Linux folder has no space in its name because a space in the wallpaper path can make GNOME draw its plain background colour instead of the image. An older `Bing Wallpaper` folder is moved automatically.
 
 On Windows:
 

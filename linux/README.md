@@ -48,9 +48,11 @@ Automatic runs happen when you log in, just after midnight, and every 10 minutes
 
 Wallpapers are saved in:
 
-    ~/Pictures/Bing Wallpaper
+    ~/Pictures/Bing-Wallpaper
 
 (or the localised Pictures folder reported by `xdg-user-dir PICTURES`).
+
+The Linux folder name has no space, unlike macOS and Windows. With a space in the path, GNOME can fail to show the image and draw a plain background colour instead (seen with extra virtual monitors). A `Bing Wallpaper` folder from an earlier version is moved automatically.
 
 ## Commands
 
@@ -79,8 +81,6 @@ If the wallpaper image is deleted, it downloads it again.
 If the desktop wallpaper is changed, it restores the Bing wallpaper.
 
 If updates are disabled, scheduled runs exit immediately and leave the wallpaper unchanged.
-
-On GNOME, the wallpaper is re-applied once each time you log in (about 20 seconds after login, once extensions have loaded). GNOME sometimes fails to draw the wallpaper at login and shows a plain background colour instead, even though the setting is correct; re-applying it forces a redraw.
 
 Just after midnight Bing can still be serving yesterday's image. The updater keeps that image set but does not count the day as done until Bing publishes today's image, so the new picture appears as soon as it is available.
 

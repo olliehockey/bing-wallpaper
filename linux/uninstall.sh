@@ -26,7 +26,7 @@ get_pictures_dir() {
   echo "$dir"
 }
 
-WALLPAPER_DIR="$(get_pictures_dir)/Bing Wallpaper"
+WALLPAPER_DIR="$(get_pictures_dir)/Bing-Wallpaper"
 
 echo "==> Stopping and disabling systemd units"
 systemctl --user disable --now "$TIMER_NAME" >/dev/null 2>&1 || true
@@ -49,6 +49,10 @@ for path in "$INSTALL_PATH" "$SHORT_COMMAND_PATH"; do
     rm -f "$path"
   fi
 done
+
+if [[ ! -d "$WALLPAPER_DIR" && -d "$(get_pictures_dir)/Bing Wallpaper" ]]; then
+  WALLPAPER_DIR="$(get_pictures_dir)/Bing Wallpaper"
+fi
 
 if [[ -d "$WALLPAPER_DIR" ]]; then
   echo

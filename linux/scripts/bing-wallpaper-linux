@@ -47,24 +47,32 @@ get_pictures_dir() {
   echo "$dir"
 }
 
-WALLPAPER_DIR="$(get_pictures_dir)/Bing Wallpaper"
+# No space in the folder name: with a space in the path, GNOME can fail to
+# show the image (it draws its plain background colour instead), seen with
+# extra virtual monitors.
+WALLPAPER_DIR="$(get_pictures_dir)/Bing-Wallpaper"
+LEGACY_WALLPAPER_DIR="$(get_pictures_dir)/Bing Wallpaper"
 JSON_FILE="$WALLPAPER_DIR/latest.json"
 SUCCESS_FILE="$WALLPAPER_DIR/.last-success-date"
 DISABLED_FILE="$WALLPAPER_DIR/.disabled"
 MARKET_FILE="$WALLPAPER_DIR/.market"
 INTERVAL_FILE="$WALLPAPER_DIR/.interval"
-SESSION_FILE="$WALLPAPER_DIR/.session"
 DEFAULT_INTERVAL_SECONDS="600"
 MIN_INTERVAL_SECONDS="60"
-# How long GNOME Shell must have been running before the wallpaper is
-# re-applied after login, so extensions have finished loading first.
-LOGIN_SETTLE_SECONDS="${BING_WALLPAPER_LOGIN_SETTLE:-20}"
 SYSTEMD_USER_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 SERVICE_NAME="bing-wallpaper.service"
 TIMER_NAME="bing-wallpaper.timer"
 TIMER_PATH="$SYSTEMD_USER_DIR/$TIMER_NAME"
 PROJECT_REPO="https://github.com/olliehockey/bing-wallpaper"
 BING_BASE_URL="${BING_BASE_URL:-https://www.bing.com}"
+
+# Move the folder used by earlier versions, keeping market and interval
+# settings. The next run then points the desktop at the new path.
+if [[ -d "$LEGACY_WALLPAPER_DIR" && ! -e "$WALLPAPER_DIR" ]]; then
+  mv "$LEGACY_WALLPAPER_DIR" "$WALLPAPER_DIR"
+  rm -f "$WALLPAPER_DIR/.session" "$WALLPAPER_DIR"/bing-*-info.txt
+  echo "Moved $LEGACY_WALLPAPER_DIR to $WALLPAPER_DIR"
+fi
 
 mkdir -p "$WALLPAPER_DIR"
 
@@ -316,48 +324,6 @@ gnome_set() {
   if gsettings_has_key org.gnome.desktop.background picture-uri-dark; then
     gsettings set org.gnome.desktop.background picture-uri-dark "$uri"
   fi
-}
-
-# GNOME sometimes fails to draw the wallpaper when you log in and shows the
-# plain background colour instead, even though the setting is correct.
-# Re-setting the same value is ignored, so once per login this clears the
-# setting and applies it again, which forces GNOME to load and draw it.
-refresh_after_login() {
-  [[ "$DESKTOP" == "gnome" ]] || return 0
-  command -v gsettings >/dev/null 2>&1 || return 0
-
-  local shell_pid shell_age current
-  shell_pid="$(pgrep -u "$(id -u)" -x gnome-shell 2>/dev/null | head -n 1 || true)"
-  [[ -n "$shell_pid" ]] || return 0
-
-  if [[ "$(cat "$SESSION_FILE" 2>/dev/null || true)" == "$shell_pid" ]]; then
-    return 0
-  fi
-
-  shell_age="$(ps -o etimes= -p "$shell_pid" 2>/dev/null | tr -d '[:space:]' || true)"
-  case "$shell_age" in
-    ''|*[!0-9]*) shell_age="$LOGIN_SETTLE_SECONDS" ;;
-  esac
-
-  if (( shell_age < LOGIN_SETTLE_SECONDS )); then
-    echo "New desktop session started ${shell_age}s ago. Waiting $((LOGIN_SETTLE_SECONDS - shell_age))s for it to settle."
-    sleep "$((LOGIN_SETTLE_SECONDS - shell_age))"
-  fi
-
-  echo "$shell_pid" > "$SESSION_FILE"
-
-  current="$(get_current_wallpaper)"
-  if [[ "$current" != "$WALLPAPER_DIR"/bing-*.jpg || ! -f "$current" ]]; then
-    return 0
-  fi
-
-  echo "New desktop session detected. Re-applying wallpaper so GNOME redraws it."
-  gsettings reset org.gnome.desktop.background picture-uri || true
-  if gsettings_has_key org.gnome.desktop.background picture-uri-dark; then
-    gsettings reset org.gnome.desktop.background picture-uri-dark || true
-  fi
-  sleep 1
-  gnome_set "$current" || true
 }
 
 cinnamon_get() {
@@ -1082,7 +1048,6 @@ for dependency in curl python3; do
 done
 
 require_desktop
-refresh_after_login
 
 TODAY="$(date +%F)"
 TODAY_COMPACT="$(date +%Y%m%d)"

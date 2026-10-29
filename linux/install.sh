@@ -37,7 +37,8 @@ get_pictures_dir() {
   echo "$dir"
 }
 
-WALLPAPER_DIR="$(get_pictures_dir)/Bing Wallpaper"
+WALLPAPER_DIR="$(get_pictures_dir)/Bing-Wallpaper"
+LEGACY_WALLPAPER_DIR="$(get_pictures_dir)/Bing Wallpaper"
 INTERVAL_FILE="$WALLPAPER_DIR/.interval"
 MARKET_FILE="$WALLPAPER_DIR/.market"
 
@@ -74,6 +75,12 @@ if ! systemctl --user show-environment >/dev/null 2>&1; then
 fi
 
 echo "==> Installing bing-wallpaper for Linux"
+
+if [[ -d "$LEGACY_WALLPAPER_DIR" && ! -e "$WALLPAPER_DIR" ]]; then
+  echo "==> Moving $LEGACY_WALLPAPER_DIR to $WALLPAPER_DIR"
+  mv "$LEGACY_WALLPAPER_DIR" "$WALLPAPER_DIR"
+  rm -f "$WALLPAPER_DIR/.session" "$WALLPAPER_DIR"/bing-*-info.txt
+fi
 
 mkdir -p "$INSTALL_DIR" "$SYSTEMD_USER_DIR" "$WALLPAPER_DIR"
 
