@@ -23,13 +23,17 @@ The Windows version has been syntax-checked with PowerShell, but still needs end
 On macOS or Linux, open a terminal and run:
 
 ```sh
-git clone https://github.com/olliehockey/bing-wallpaper.git
-cd bing-wallpaper
+mkdir -p ~/.bing-wallpaper
+git clone https://github.com/olliehockey/bing-wallpaper.git ~/.bing-wallpaper/source
+cd ~/.bing-wallpaper/source
 ./install.sh
 ```
 
 The root installer detects your platform and installs the native updater for
-your user account. No `sudo` is needed. If `bing-wallpaper` is not on your PATH,
+your user account. The program files live in `~/.bing-wallpaper/bin`, and
+the checkout can live in `~/.bing-wallpaper/source`. Only a launcher link
+is placed in `~/.local/bin`. Existing wallpaper storage is unchanged.
+No `sudo` is needed. If `bing-wallpaper` is not on your PATH,
 run this in the current terminal and add it to your shell configuration
 (`~/.zshrc` on macOS, typically `~/.bashrc` on Linux):
 
@@ -45,7 +49,7 @@ bing-wallpaper uninstall
 ```
 
 Uninstalling removes the command and scheduler, but retains your wallpaper
-images, catalogue and settings. You can reinstall without losing your collection.
+images, catalogue, settings and source checkout. You can reinstall without losing your collection.
 Windows continues to use its separate PowerShell installer below.
 
 ## macOS install
@@ -57,7 +61,8 @@ From the repository root:
 
 The macOS installer creates:
 
-    ~/.local/bin/bing-wallpaper
+    ~/.bing-wallpaper/bin/bing-wallpaper-macos
+    ~/.local/bin/bing-wallpaper  (launcher link)
 
 It also installs a LaunchAgent:
 
@@ -72,7 +77,8 @@ From the repository root, as your normal user (not with sudo):
 
 The Linux installer creates:
 
-    ~/.local/bin/bing-wallpaper
+    ~/.bing-wallpaper/bin/bing-wallpaper-linux
+    ~/.local/bin/bing-wallpaper  (launcher link)
 
 It also installs a systemd user service and timer:
 

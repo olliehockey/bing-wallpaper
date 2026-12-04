@@ -23,7 +23,7 @@ This document describes how `bing-wallpaper` is organised and how the updater wo
 
 Installation is explicit by platform.
 
-The root shell installer and uninstaller detect macOS or Linux and delegate to the corresponding native script. Windows uses the separate PowerShell installer. The native installers copy the uninstaller alongside the CLI, and the built-in uninstall command executes it. Uninstall preserves the data directory. The shared catalogue module also owns the command reference, argument validation, and numbered catalogue selection.
+The root shell installer and uninstaller detect macOS or Linux and delegate to the corresponding native script. Windows uses the separate PowerShell installer. The native installers put the updater, shared helper and uninstaller in `~/.bing-wallpaper/bin`, and link a small launcher into `~/.local/bin`. The recommended Git checkout is `~/.bing-wallpaper/source`. They copy the uninstaller alongside the CLI, and the built-in uninstall command executes it. Uninstall preserves the data directory. The shared catalogue module also owns the command reference, argument validation, and numbered catalogue selection.
 
 macOS installation is done from:
 
@@ -74,7 +74,11 @@ The macOS updater is:
 
 It is written as a zsh script.
 
-The macOS installer creates the user-facing command:
+The macOS installer copies the updater to:
+
+    ~/.bing-wallpaper/bin/bing-wallpaper-macos
+
+and creates the user-facing launcher link:
 
     ~/.local/bin/bing-wallpaper
 
@@ -98,7 +102,7 @@ It is written as a bash script and needs only `curl`, `python3` (for JSON and UR
 
 The Linux installer copies it to:
 
-    ~/.local/bin/bing-wallpaper-linux
+    ~/.bing-wallpaper/bin/bing-wallpaper-linux
 
 and creates the user-facing command:
 

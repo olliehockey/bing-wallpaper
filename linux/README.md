@@ -39,8 +39,8 @@ To choose a different Bing market at install time:
 
 The installer creates:
 
-    ~/.local/bin/bing-wallpaper-linux
-    ~/.local/bin/bing-wallpaper
+    ~/.bing-wallpaper/bin/bing-wallpaper-linux
+    ~/.local/bin/bing-wallpaper  (launcher link)
     ~/.config/systemd/user/bing-wallpaper.service
     ~/.config/systemd/user/bing-wallpaper.timer
 
@@ -143,7 +143,7 @@ From any terminal location:
     bing-wallpaper uninstall
 
 This removes the installed command and background scheduler, keeping all
-wallpapers and settings. The standalone `./uninstall.sh` in this directory
+wallpapers, settings and the source checkout. The standalone `./uninstall.sh` in this directory
 also works if the command is missing.
 
 ## Interactive catalogue and help

@@ -2,7 +2,7 @@
 #
 # install.sh — installs bing-wallpaper-macos for the current user.
 #
-#   * Copies the script to ~/.local/bin/bing-wallpaper-macos
+#   * Copies the script to ~/.bing-wallpaper/bin/bing-wallpaper-macos
 #   * Installs a LaunchAgent that runs it at login, at midnight, and
 #     every 10 minutes thereafter (it no-ops once it has already
 #     succeeded that day, so this is cheap)
@@ -20,7 +20,8 @@ case "${1:-}" in
 esac
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-INSTALL_DIR="$HOME/.local/bin"
+INSTALL_DIR="$HOME/.bing-wallpaper/bin"
+COMMAND_DIR="$HOME/.local/bin"
 INSTALL_PATH="$INSTALL_DIR/bing-wallpaper-macos"
 LAUNCH_AGENTS_DIR="$HOME/Library/LaunchAgents"
 PLIST_LABEL="com.bing-wallpaper-macos.agent"
@@ -30,7 +31,7 @@ MARKET="${BING_MARKET:-en-GB}"
 echo "==> Installing bing-wallpaper for macOS"
 echo "    Market: $MARKET (override with BING_MARKET=xx-XX ./install.sh)"
 
-mkdir -p "$INSTALL_DIR"
+mkdir -p "$INSTALL_DIR" "$COMMAND_DIR"
 mkdir -p "$LAUNCH_AGENTS_DIR"
 
 echo "==> Copying script to $INSTALL_PATH"
@@ -75,11 +76,22 @@ echo
 echo "    To uninstall, run: bing-wallpaper uninstall"
 
 # Create short convenience command.
-SHORT_COMMAND_PATH="$HOME/.local/bin/bing-wallpaper"
-ln -sf "$INSTALL_PATH" "$SHORT_COMMAND_PATH"
+SHORT_COMMAND_PATH="$COMMAND_DIR/bing-wallpaper"
+# Keep only a small launcher on PATH; the executable and helpers live together.
+# A direct symlink to the updater would resolve helper paths in ~/.local/bin.
+cat > "$INSTALL_DIR/bing-wallpaper" <<'LAUNCHER'
+#!/bin/sh
+exec "$HOME/.bing-wallpaper/bin/bing-wallpaper-macos" "$@"
+LAUNCHER
+chmod 0755 "$INSTALL_DIR/bing-wallpaper"
+ln -sfn "$INSTALL_DIR/bing-wallpaper" "$SHORT_COMMAND_PATH"
+# The scheduler now uses the hidden installation; clean up old program files.
+rm -f "$COMMAND_DIR/bing-wallpaper-macos" \
+      "$COMMAND_DIR/bing-wallpaper-catalogue.sh" "$COMMAND_DIR/bing-wallpaper-uninstall"
+
 echo "    Command:             $SHORT_COMMAND_PATH"
 
 case ":$PATH:" in
-  *":$INSTALL_DIR:"*) ;;
+  *":$COMMAND_DIR:"*) ;;
   *) printf '\n%s\n' 'To use bing-wallpaper in this terminal, run:' '  export PATH="$HOME/.local/bin:$PATH"' 'Add that line to ~/.zshrc to make it permanent.' ;;
 esac

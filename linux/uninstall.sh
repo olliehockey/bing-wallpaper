@@ -12,7 +12,8 @@ case "${1:-}" in
   *) printf 'Unknown argument: %s\n' "$1" >&2; exit 2 ;;
 esac
 
-INSTALL_PATH="$HOME/.local/bin/bing-wallpaper-linux"
+INSTALL_DIR="$HOME/.bing-wallpaper/bin"
+INSTALL_PATH="$INSTALL_DIR/bing-wallpaper-linux"
 SHORT_COMMAND_PATH="$HOME/.local/bin/bing-wallpaper"
 SYSTEMD_USER_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 SERVICE_NAME="bing-wallpaper.service"
@@ -64,4 +65,9 @@ fi
 echo
 echo "==> Uninstalled."
 
-rm -f "$HOME/.local/bin/bing-wallpaper-uninstall"
+# Remove only known program files. Keep the Git checkout and all user data.
+rm -f "$HOME/.local/bin/bing-wallpaper-linux" \
+      "$HOME/.local/bin/bing-wallpaper-uninstall" \
+      "$INSTALL_DIR/bing-wallpaper" "$INSTALL_DIR/bing-wallpaper-catalogue.sh" \
+      "$INSTALL_DIR/bing-wallpaper-uninstall"
+rmdir "$INSTALL_DIR" 2>/dev/null || true

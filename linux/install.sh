@@ -2,7 +2,7 @@
 #
 # install.sh — installs bing-wallpaper for the current Linux user.
 #
-#   * Copies the script to ~/.local/bin/bing-wallpaper-linux
+#   * Copies the script to ~/.bing-wallpaper/bin/bing-wallpaper-linux
 #   * Creates the short command ~/.local/bin/bing-wallpaper
 #   * Installs a systemd user service + timer that run it at login, just
 #     after midnight, and every 10 minutes (it no-ops once it has already
@@ -24,9 +24,10 @@ case "${1:-}" in
 esac
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-INSTALL_DIR="$HOME/.local/bin"
+INSTALL_DIR="$HOME/.bing-wallpaper/bin"
+COMMAND_DIR="$HOME/.local/bin"
 INSTALL_PATH="$INSTALL_DIR/bing-wallpaper-linux"
-SHORT_COMMAND_PATH="$INSTALL_DIR/bing-wallpaper"
+SHORT_COMMAND_PATH="$COMMAND_DIR/bing-wallpaper"
 SYSTEMD_USER_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 SERVICE_NAME="bing-wallpaper.service"
 TIMER_NAME="bing-wallpaper.timer"
@@ -87,7 +88,7 @@ if [[ -d "$LEGACY_WALLPAPER_DIR" && ! -e "$WALLPAPER_DIR" ]]; then
   rm -f "$WALLPAPER_DIR/.session" "$WALLPAPER_DIR"/bing-*-info.txt
 fi
 
-mkdir -p "$INSTALL_DIR" "$SYSTEMD_USER_DIR" "$WALLPAPER_DIR"
+mkdir -p "$INSTALL_DIR" "$COMMAND_DIR" "$SYSTEMD_USER_DIR" "$WALLPAPER_DIR"
 
 if [[ -n "${BING_MARKET:-}" ]]; then
   echo "    Market: $BING_MARKET"
@@ -102,7 +103,14 @@ echo "==> Copying script to $INSTALL_PATH"
 install -m 0755 "$SCRIPT_DIR/scripts/bing-wallpaper-linux" "$INSTALL_PATH"
 install -m 0644 "$SCRIPT_DIR/../common/catalogue.sh" "$INSTALL_DIR/bing-wallpaper-catalogue.sh"
 install -m 0755 "$SCRIPT_DIR/uninstall.sh" "$INSTALL_DIR/bing-wallpaper-uninstall"
-ln -sf "$INSTALL_PATH" "$SHORT_COMMAND_PATH"
+# Keep only a small launcher on PATH; the executable and helpers live together.
+# A direct symlink to the updater would resolve helper paths in ~/.local/bin.
+cat > "$INSTALL_DIR/bing-wallpaper" <<'LAUNCHER'
+#!/bin/sh
+exec "$HOME/.bing-wallpaper/bin/bing-wallpaper-linux" "$@"
+LAUNCHER
+chmod 0755 "$INSTALL_DIR/bing-wallpaper"
+ln -sfn "$INSTALL_DIR/bing-wallpaper" "$SHORT_COMMAND_PATH"
 
 INTERVAL="$("$INSTALL_PATH" interval effective)"
 
@@ -115,7 +123,12 @@ sed -e "s|__INTERVAL__|$INTERVAL|" \
 echo "==> Enabling the timer"
 systemctl --user daemon-reload
 systemctl --user enable "$SERVICE_NAME" >/dev/null 2>&1 || true
-systemctl --user enable --now "$TIMER_NAME"
+systemctl --user enable "$TIMER_NAME"
+systemctl --user restart "$TIMER_NAME"
+
+# The scheduler now uses the hidden installation; clean up old program files.
+rm -f "$COMMAND_DIR/bing-wallpaper-linux" \
+      "$COMMAND_DIR/bing-wallpaper-catalogue.sh" "$COMMAND_DIR/bing-wallpaper-uninstall"
 
 echo "==> Running once now so you see a result immediately..."
 "$INSTALL_PATH" run || {
@@ -137,9 +150,9 @@ echo "    Logs:                       bing-wallpaper logs"
 echo
 
 case ":$PATH:" in
-  *":$INSTALL_DIR:"*) ;;
+  *":$COMMAND_DIR:"*) ;;
   *)
-    echo "    Note: $INSTALL_DIR is not on your PATH in this terminal."
+    echo "    Note: $COMMAND_DIR is not on your PATH in this terminal."
     echo "    Run this now, and add it to ~/.bashrc (or your shell configuration):"
     echo "      export PATH=\"\$HOME/.local/bin:\$PATH\""
     echo

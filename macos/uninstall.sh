@@ -13,7 +13,8 @@ case "${1:-}" in
   *) printf 'Unknown argument: %s\n' "$1" >&2; exit 2 ;;
 esac
 
-INSTALL_PATH="$HOME/.local/bin/bing-wallpaper-macos"
+INSTALL_DIR="$HOME/.bing-wallpaper/bin"
+INSTALL_PATH="$INSTALL_DIR/bing-wallpaper-macos"
 PLIST_LABEL="com.bing-wallpaper-macos.agent"
 PLIST_PATH="$HOME/Library/LaunchAgents/$PLIST_LABEL.plist"
 WALLPAPER_DIR="$HOME/Pictures/Bing Wallpaper"
@@ -43,4 +44,9 @@ echo "==> Uninstalled."
 # Remove short convenience command.
 rm -f "$HOME/.local/bin/bing-wallpaper" "$HOME/.local/bin/bing-wallpaper-catalogue.sh"
 
-rm -f "$HOME/.local/bin/bing-wallpaper-uninstall"
+# Remove only known program files. Keep the Git checkout and all user data.
+rm -f "$HOME/.local/bin/bing-wallpaper-macos" \
+      "$HOME/.local/bin/bing-wallpaper-uninstall" \
+      "$INSTALL_DIR/bing-wallpaper" "$INSTALL_DIR/bing-wallpaper-catalogue.sh" \
+      "$INSTALL_DIR/bing-wallpaper-uninstall"
+rmdir "$INSTALL_DIR" 2>/dev/null || true

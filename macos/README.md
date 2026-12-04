@@ -9,9 +9,10 @@ From the repository root:
     cd macos
     ./install.sh
 
-The installer creates the user-facing command:
+The installer stores program files in `~/.bing-wallpaper/bin` and creates:
 
-    ~/.local/bin/bing-wallpaper
+    ~/.bing-wallpaper/bin/bing-wallpaper-macos
+    ~/.local/bin/bing-wallpaper  (launcher link)
 
 Automatic runs are handled by launchd.
 
@@ -95,7 +96,7 @@ From any terminal location:
     bing-wallpaper uninstall
 
 This removes the installed command and background scheduler, keeping all
-wallpapers and settings. The standalone `./uninstall.sh` in this directory
+wallpapers, settings and the source checkout. The standalone `./uninstall.sh` in this directory
 also works if the command is missing.
 
 ## Interactive catalogue and help
