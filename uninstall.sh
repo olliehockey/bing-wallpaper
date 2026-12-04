@@ -1,58 +1,18 @@
 #!/usr/bin/env bash
+# Remove the native macOS or Linux installation; preserve user data.
 set -euo pipefail
-
-OS_NAME="$(uname -s 2>/dev/null || echo unknown)"
-
-echo "bing-wallpaper platform uninstaller guide"
-echo
-
-case "$OS_NAME" in
-  Darwin)
-    echo "Detected platform: macOS"
-    echo
-    echo "To uninstall the macOS version, run:"
-    echo
-    echo "  cd macos"
-    echo "  ./uninstall.sh"
-    ;;
-
-  MINGW*|MSYS*|CYGWIN*)
-    echo "Detected platform: Windows shell"
-    echo
-    echo "To uninstall the Windows version, run from PowerShell:"
-    echo
-    echo "  cd windows"
-    echo "  powershell -ExecutionPolicy Bypass -File .\\uninstall.ps1"
-    ;;
-
+ROOT="$(cd -- "$(dirname -- "$0")" && pwd)"
+case "${1:-}" in
+  -h|--help|help) printf 'Usage:\n  ./uninstall.sh\n\nRemove bing-wallpaper on macOS or Linux, keeping wallpapers and settings.\nWindows: run windows/uninstall.ps1 from PowerShell.\n'; exit 0 ;;
+  '') ;;
+  *) printf 'Unknown argument: %s\n' "$1" >&2; exit 2 ;;
+esac
+case "$(uname -s)" in
+  Darwin) exec "$ROOT/macos/uninstall.sh" ;;
   Linux)
     if grep -qi microsoft /proc/version 2>/dev/null; then
-      echo "Detected platform: WSL/Linux on Windows"
-      echo
-      echo "Do not uninstall from WSL. Use PowerShell on Windows instead:"
-      echo
-      echo "  cd windows"
-      echo "  powershell -ExecutionPolicy Bypass -File .\\uninstall.ps1"
-    else
-      echo "Detected platform: Linux"
-      echo
-      echo "To uninstall the Linux version, run:"
-      echo
-      echo "  cd linux"
-      echo "  ./uninstall.sh"
+      printf 'Use the Windows uninstaller from PowerShell instead of WSL.\n' >&2; exit 1
     fi
-    ;;
-
-  *)
-    echo "Could not confidently detect this platform."
-    echo
-    echo "Choose explicitly:"
-    echo
-    echo "  macOS:   cd macos && ./uninstall.sh"
-    echo "  Linux:   cd linux && ./uninstall.sh"
-    echo "  Windows: cd windows; powershell -ExecutionPolicy Bypass -File .\\uninstall.ps1"
-    ;;
+    exec "$ROOT/linux/uninstall.sh" ;;
+  *) printf 'Use windows/uninstall.ps1 from PowerShell on Windows.\n' >&2; exit 1 ;;
 esac
-
-echo
-echo "This root script is only a guide. It does not uninstall anything."

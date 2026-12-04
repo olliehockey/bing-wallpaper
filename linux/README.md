@@ -116,8 +116,8 @@ are remembered and applied when returning to daily mode. `info` reads the
 metadata for the currently displayed saved wallpaper instead of today's Bing
 image. If original metadata was unavailable when saving, the note says so.
 
-The catalogue and mode survive reinstalling. Uninstalling preserves them unless
-you explicitly choose to delete all wallpapers. Older files in the saved
+The catalogue and mode survive reinstalling. Uninstalling always preserves
+wallpapers, saved metadata and settings. Older files in the saved
 folder with non-catalogue names are left untouched and not indexed automatically.
 
 ## Behaviour
@@ -138,12 +138,28 @@ If no supported desktop session is running yet (for example straight after boot,
 
 ## Uninstall
 
-From the repository root:
+From any terminal location:
 
-    cd linux
-    ./uninstall.sh
+    bing-wallpaper uninstall
 
-The uninstaller removes the systemd units and installed commands, and asks before deleting the downloaded wallpapers.
+This removes the installed command and background scheduler, keeping all
+wallpapers and settings. The standalone `./uninstall.sh` in this directory
+also works if the command is missing.
+
+## Interactive catalogue and help
+
+    bing-wallpaper use
+    bing-wallpaper catalogue preview
+    bing-wallpaper catalogue info
+    bing-wallpaper catalogue remove
+    bing-wallpaper rotate --help
+    bing-wallpaper help catalogue
+
+The first four commands let you choose a saved wallpaper by number in an
+interactive terminal. Interactive removal asks for confirmation. Explicit IDs
+still work for scripting; an explicit removal ID deletes without prompting.
+`catalogue open` without an ID opens the whole saved folder as before.
+Every command supports `--help` and `-h`.
 
 ## Image information note
 

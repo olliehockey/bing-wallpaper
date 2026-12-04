@@ -268,37 +268,122 @@ catalogue_refresh_scheduler() {
   if [[ "$new_effective" != "$1" ]]; then catalogue_reload_scheduler; fi
 }
 
-catalogue_usage() {
-  cat <<'USAGE'
-  bing-wallpaper save                         Save the current Bing wallpaper permanently
-  bing-wallpaper catalogue [list]              List saved wallpaper IDs and titles
-  bing-wallpaper catalogue open [ID]           Open folder or preview an image
-  bing-wallpaper catalogue info ID             Read saved image details
-  bing-wallpaper catalogue path                Print saved folder path
-  bing-wallpaper catalogue remove ID           Remove a saved image (not the active one)
-  bing-wallpaper use ID                        Keep a saved wallpaper selected
-  bing-wallpaper rotate [daily|15m|2h] [--shuffle|--sequential]
-                                                Start automatic saved wallpaper rotation
-  bing-wallpaper rotate shuffle|sequential     Change order, keeping the current interval
-  bing-wallpaper next                          Advance immediately in rotation mode
-  bing-wallpaper daily                         Return to Bing's daily wallpaper
-USAGE
+# Shared command reference; general and per-command help use the same format.
+cli_help_entry() {
+  case "$1" in
+    run) printf '%s\n' '  bing-wallpaper [run]' '      Run the updater once using the current mode.' ;;
+    status) printf '%s\n' '  bing-wallpaper status' '      Show update state, mode, market, interval and current wallpaper.' ;;
+    about) printf '%s\n' '  bing-wallpaper about' '      Show the repository, license and platform.' ;;
+    info) printf '%s\n' '  bing-wallpaper info' '      Read the current wallpaper title, credit, date and source.' ;;
+    save) printf '%s\n' '  bing-wallpaper save' '      Save the current Bing wallpaper and its information permanently.' ;;
+    catalogue) printf '%s\n' '  bing-wallpaper catalogue [list]' '      List saved wallpapers with their IDs and titles.' '  bing-wallpaper catalogue open [ID]' '      Open the saved folder or preview one wallpaper.' '  bing-wallpaper catalogue preview [ID]' '      Preview a saved image; omit ID to choose interactively.' '  bing-wallpaper catalogue info [ID]' '      Read saved image information; omit ID to choose interactively.' '  bing-wallpaper catalogue path' '      Print the saved folder path.' '  bing-wallpaper catalogue remove [ID]' '      Remove a saved image (not the active one); omit ID to choose interactively.' ;;
+    use) printf '%s\n' '  bing-wallpaper use [ID]' '      Keep a saved wallpaper selected; omit ID to choose interactively.' ;;
+    rotate) printf '%s\n' '  bing-wallpaper rotate [daily|15m|2h] [--shuffle|--sequential]' '      Start rotation at the chosen interval (default: daily).' '  bing-wallpaper rotate shuffle|sequential' '      Change rotation order without changing its interval.' ;;
+    next) printf '%s\n' '  bing-wallpaper next' '      Advance immediately in rotation mode.' ;;
+    daily) printf '%s\n' '  bing-wallpaper daily' '      Return to the daily Bing image.' ;;
+    market) printf '%s\n' '  bing-wallpaper market [MARKET|list|reset]' '      Show, change, list or reset the Bing market.' '      A new market takes effect in daily mode.' ;;
+    interval) printf '%s\n' '  bing-wallpaper interval [SECONDS|reset|effective]' '      Show or change the normal check interval (default: 600; minimum: 60).' '      effective prints the actual scheduler interval in seconds.' ;;
+    enable) printf '%s\n' '  bing-wallpaper enable' '      Resume automatic updates and request a run.' ;;
+    disable) printf '%s\n' '  bing-wallpaper disable' '      Pause automatic updates without changing the wallpaper.' ;;
+    logs) printf '%s\n' '  bing-wallpaper logs [LINES]' '      Show recent updater output (default: 50 lines).' ;;
+    uninstall) printf '%s\n' '  bing-wallpaper uninstall' '      Remove the command and scheduler, keeping all wallpapers and settings.' ;;
+    *) return 2 ;;
+  esac
+}
+
+print_usage() {
+  local command
+  printf 'Usage:\n  bing-wallpaper [command]\n\nCommands:\n'
+  for command in run status about info save catalogue use rotate next daily market interval enable disable logs uninstall; do
+    cli_help_entry "$command"
+    printf '\n'
+  done
+  printf 'Run bing-wallpaper COMMAND --help for command details.\n'
+}
+
+cli_command_help() {
+  printf 'Usage:\n'
+  cli_help_entry "$1" || return 2
+  printf '\nExamples:\n'
+  case "$1" in
+    catalogue) printf '%s\n' '  bing-wallpaper catalogue' '  bing-wallpaper catalogue open' '  bing-wallpaper catalogue info' '  bing-wallpaper catalogue remove ID' ;;
+    use) printf '%s\n' '  bing-wallpaper use' '  bing-wallpaper use ID' ;;
+    rotate) printf '%s\n' '  bing-wallpaper rotate 5m' '  bing-wallpaper rotate 2h --shuffle' '  bing-wallpaper rotate daily' ;;
+    market) printf '%s\n' '  bing-wallpaper market list' '  bing-wallpaper market en-GB' '  bing-wallpaper market reset' ;;
+    interval) printf '%s\n' '  bing-wallpaper interval 120' '  bing-wallpaper interval reset' ;;
+    logs) printf '%s\n' '  bing-wallpaper logs 20' ;;
+    *) printf '  bing-wallpaper %s\n' "$1" ;;
+  esac
+  printf '\nRun bing-wallpaper --help for all commands.\n'
 }
 
 catalogue_is_help() { case "${1:-}" in -h|--help|-help|help) return 0 ;; esac; return 1; }
 
+# Validate and handle help before acquiring locks or changing settings.
+cli_preflight() {
+  local command="${1:-run}" arg max=1
+  case "$command" in
+    -h|--help|-help|help)
+      if [[ $# -eq 1 ]]; then print_usage; exit 0; fi
+      if [[ $# -eq 2 ]] && cli_help_entry "$2" >/dev/null; then cli_command_help "$2"; exit 0; fi
+      printf 'Unknown help topic. Run bing-wallpaper --help.\n' >&2; exit 2 ;;
+    '') command=run ;;
+  esac
+  if ! cli_help_entry "$command" >/dev/null; then
+    printf 'Unknown command: %s\nRun bing-wallpaper --help.\n' "$command" >&2; exit 2
+  fi
+  for arg in "${@:2}"; do
+    if catalogue_is_help "$arg"; then cli_command_help "$command"; exit 0; fi
+  done
+  case "$command" in
+    market|interval|logs|use) max=2 ;;
+    catalogue|rotate) max=3 ;;
+  esac
+  if [[ $# -gt $max ]]; then
+    printf 'Too many arguments.\n' >&2; cli_command_help "$command" >&2; exit 2
+  fi
+  if [[ "$command" == logs && $# -eq 2 ]]; then
+    case "$2" in ''|*[!0-9]*|0) printf 'Supply a positive line count.\n' >&2; exit 2 ;; esac
+  fi
+}
+
+# Interactive selection is explicit (no ID) and only available in a terminal.
+# Menu output goes to stderr so command substitution captures only the ID.
+catalogue_pick() {
+  local image_id ids count=0 answer
+  [[ -t 0 ]] || { catalogue_error 'Supply an ID from bing-wallpaper catalogue.'; return 1; }
+  ids="$(catalogue_ids)"
+  [[ -n "$ids" ]] || { catalogue_error 'No saved wallpapers. Run bing-wallpaper save first.'; return 1; }
+  printf 'Saved wallpapers:\n' >&2
+  while IFS= read -r image_id; do
+    count=$((count + 1))
+    printf '  %s) %s  %s\n' "$count" "${image_id:0:12}" "$(catalogue_title "$image_id")" >&2
+  done <<< "$ids"
+  printf 'Choose a number (Enter to cancel): ' >&2
+  IFS= read -r answer || return 1
+  [[ -n "$answer" ]] || return 1
+  case "$answer" in 0*|*[!0-9]*) catalogue_error 'Invalid selection.'; return 1 ;; esac
+  image_id="$(printf '%s\n' "$ids" | awk -v n="$answer" 'NR==n {print; exit}')"
+  [[ -n "$image_id" ]] || { catalogue_error 'Invalid selection.'; return 1; }
+  printf '%s\n' "$image_id"
+}
+
+catalogue_argument() {
+  if [[ -n "${1:-}" ]]; then catalogue_resolve "$1"; else catalogue_pick; fi
+}
+
 catalogue_dispatch() {
   local old_effective image_id subcommand
-  if catalogue_is_help "${2:-}" || catalogue_is_help "${3:-}"; then catalogue_usage; return 0; fi
+  if catalogue_is_help "${2:-}" || catalogue_is_help "${3:-}"; then cli_command_help "$1"; return 0; fi
   case "$1" in
-    save) [[ $# -eq 1 ]] || { catalogue_usage; return 2; }; catalogue_save ;;
+    save) [[ $# -eq 1 ]] || { cli_command_help "$1"; return 2; }; catalogue_save ;;
     catalogue)
       subcommand="${2:-list}"
       case "$subcommand" in
-        list|path) [[ $# -le 2 ]] || { catalogue_usage; return 2; } ;;
-        info|remove) [[ $# -eq 3 ]] || { catalogue_usage; return 2; } ;;
-        open|preview) [[ $# -le 3 ]] || { catalogue_usage; return 2; } ;;
-        *) catalogue_usage; return 2 ;;
+        list|path) [[ $# -le 2 ]] || { cli_command_help "$1"; return 2; } ;;
+        info|remove) [[ $# -le 3 ]] || { cli_command_help "$1"; return 2; } ;;
+        open|preview) [[ $# -le 3 ]] || { cli_command_help "$1"; return 2; } ;;
+        *) cli_command_help "$1"; return 2 ;;
       esac
       case "$subcommand" in
         list) catalogue_list ;;
@@ -306,18 +391,26 @@ catalogue_dispatch() {
         open|preview)
           if [[ -n "${3:-}" ]]; then image_id="$(catalogue_resolve "$3")" || return 1; catalogue_open "$CATALOGUE_DIR/$image_id.jpg"
           elif [[ "$subcommand" == open ]]; then mkdir -p "$CATALOGUE_DIR"; catalogue_open "$CATALOGUE_DIR"
-          else catalogue_usage; return 2; fi ;;
-        info) image_id="$(catalogue_resolve "$3")" || return 1; catalogue_show_info "$image_id" ;;
-        remove) catalogue_remove "$3" ;;
+          else image_id="$(catalogue_pick)" || return 1; catalogue_open "$CATALOGUE_DIR/$image_id.jpg"; fi ;;
+        info) image_id="$(catalogue_argument "${3:-}")" || return 1; catalogue_show_info "$image_id" ;;
+        remove)
+          image_id="$(catalogue_argument "${3:-}")" || return 1
+          if [[ -z "${3:-}" ]]; then
+            printf 'Remove %s? [y/N] ' "$(catalogue_title "$image_id")" >&2
+            local reply
+            IFS= read -r reply || return 1
+            case "$reply" in y|Y|yes|YES) ;; *) printf 'Cancelled.\n'; return 0 ;; esac
+          fi
+          catalogue_remove "$image_id" ;;
       esac ;;
     use)
-      [[ $# -eq 2 ]] || { catalogue_usage; return 2; }
-      image_id="$(catalogue_resolve "$2")" || return 1
+      [[ $# -le 2 ]] || { cli_command_help "$1"; return 2; }
+      image_id="$(catalogue_argument "${2:-}")" || return 1
       old_effective="$(catalogue_effective_interval)" || return 1
       CAT_MODE=fixed CAT_PERIOD=daily CAT_ORDER=sequential
       catalogue_apply "$image_id" || return 1
       catalogue_refresh_scheduler "$old_effective" ;;
-    rotate) [[ $# -le 3 ]] || { catalogue_usage; return 2; }; catalogue_rotate "${2:-daily}" "${3:-}" ;;
-    next) [[ $# -eq 1 ]] || { catalogue_usage; return 2; }; catalogue_next ;;
+    rotate) [[ $# -le 3 ]] || { cli_command_help "$1"; return 2; }; catalogue_rotate "${2:-daily}" "${3:-}" ;;
+    next) [[ $# -eq 1 ]] || { cli_command_help "$1"; return 2; }; catalogue_next ;;
   esac
 }

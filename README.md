@@ -18,28 +18,35 @@ The Linux version has been linted with ShellCheck and tested against simulated G
 
 The Windows version has been syntax-checked with PowerShell, but still needs end-to-end testing on a real Windows machine.
 
-## Platform installers
+## Quick install from GitHub
 
-Installers are platform-specific.
+On macOS or Linux, open a terminal and run:
 
-The root installer scripts are only guides. They do not install anything directly.
+```sh
+git clone https://github.com/olliehockey/bing-wallpaper.git
+cd bing-wallpaper
+./install.sh
+```
 
-For macOS:
+The root installer detects your platform and installs the native updater for
+your user account. No `sudo` is needed. If `bing-wallpaper` is not on your PATH,
+run this in the current terminal and add it to your shell configuration
+(`~/.zshrc` on macOS, typically `~/.bashrc` on Linux):
 
-    cd macos
-    ./install.sh
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+```
 
-For Linux:
+Then run `bing-wallpaper --help` or `bing-wallpaper status`. To update an existing
+checkout, run `git pull --ff-only` and `./install.sh` from its root. To uninstall:
 
-    cd linux
-    ./install.sh
+```sh
+bing-wallpaper uninstall
+```
 
-For Windows:
-
-    cd windows
-    powershell -ExecutionPolicy Bypass -File .\install.ps1
-
-Each installer only installs its own platform's files.
+Uninstalling removes the command and scheduler, but retains your wallpaper
+images, catalogue and settings. You can reinstall without losing your collection.
+Windows continues to use its separate PowerShell installer below.
 
 ## macOS install
 
@@ -112,7 +119,9 @@ Save a Bing wallpaper before the next daily download removes it:
     bing-wallpaper rotate 15m --shuffle
     bing-wallpaper daily
 
-Use the ID shown by `catalogue`. Saved images and their original information
+Use the ID shown by `catalogue`, or run `bing-wallpaper use` to choose by number.
+`catalogue preview`, `catalogue info` and `catalogue remove` also offer numbered
+selection when called without an ID in a terminal. Saved images and their original information
 notes are kept separately from daily downloads. See the platform README for
 all catalogue commands, timing, and removal behaviour. Windows currently
 continues to support the original daily updater.
@@ -206,6 +215,10 @@ Changing market clears the last successful update marker and immediately request
 Show general help:
 
     bing-wallpaper --help
+
+On macOS and Linux, every command has its own help, including `about`, `save`,
+`catalogue`, `use`, `rotate`, `next`, `daily`, `logs` and `uninstall`. Both
+`bing-wallpaper COMMAND --help` and `bing-wallpaper help COMMAND` work.
 
 Show status help:
 

@@ -1,15 +1,17 @@
 #!/bin/zsh
 
-SCRIPT_DIR="$(cd -- "$(dirname -- "$0")" && pwd)"
-cd "$SCRIPT_DIR"
 #
 # uninstall.sh — removes bing-wallpaper-macos for the current user.
 #
 # Always removes: the LaunchAgent and the installed script.
-# Asks before removing: the downloaded wallpaper images/logs, since
-# those are user content you may want to keep.
+# Preserves all wallpapers and settings.
 #
 set -euo pipefail
+case "${1:-}" in
+  -h|--help|help) printf 'Usage:\n  bing-wallpaper uninstall\n\nRemove the command and scheduler; keep wallpapers and settings.\n'; exit 0 ;;
+  '') ;;
+  *) printf 'Unknown argument: %s\n' "$1" >&2; exit 2 ;;
+esac
 
 INSTALL_PATH="$HOME/.local/bin/bing-wallpaper-macos"
 PLIST_LABEL="com.bing-wallpaper-macos.agent"
@@ -32,15 +34,7 @@ fi
 rm -f /tmp/bing-wallpaper.out.log /tmp/bing-wallpaper.err.log
 
 if [[ -d "$WALLPAPER_DIR" ]]; then
-	echo
-	REPLY=""
-	read "REPLY?Also delete ALL wallpapers, including your saved catalogue, in '$WALLPAPER_DIR'? [y/N] " || REPLY=""
-	if [[ "$REPLY" == "y" || "$REPLY" == "Y" ]]; then
-		rm -rf "$WALLPAPER_DIR"
-		echo "==> Removed $WALLPAPER_DIR"
-	else
-		echo "==> Left $WALLPAPER_DIR in place"
-	fi
+  echo "==> Kept wallpapers and settings in $WALLPAPER_DIR"
 fi
 
 echo
@@ -48,3 +42,5 @@ echo "==> Uninstalled."
 
 # Remove short convenience command.
 rm -f "$HOME/.local/bin/bing-wallpaper" "$HOME/.local/bin/bing-wallpaper-catalogue.sh"
+
+rm -f "$HOME/.local/bin/bing-wallpaper-uninstall"

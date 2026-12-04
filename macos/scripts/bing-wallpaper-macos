@@ -265,181 +265,6 @@ get_current_info_file() {
   fi
 }
 
-print_usage() {
-  cat <<USAGE
-Usage:
-  bing-wallpaper [command]
-
-Commands:
-  bing-wallpaper
-      Run the updater normally.
-
-  bing-wallpaper status
-      Show whether updates are enabled, the current market, the latest recorded
-      Bing image date, the current wallpaper path, and the info file path.
-
-  bing-wallpaper about
-      Show project, repository, license, and platform information.
-
-  bing-wallpaper info
-      Print the current Bing image information note.
-
-  bing-wallpaper market
-      Show the current Bing market.
-
-  bing-wallpaper market list
-      Show supported Bing markets.
-
-  bing-wallpaper market MARKET
-      Change the Bing market, clear the success marker, and request an
-      immediate updater run.
-
-  bing-wallpaper market reset
-      Reset to the default market.
-
-  bing-wallpaper interval
-      Show the current automatic check interval.
-
-  bing-wallpaper interval SECONDS
-      Change how often the LaunchAgent checks the wallpaper. Minimum: 60 seconds.
-
-  bing-wallpaper interval reset
-      Reset the automatic check interval to 600 seconds.
-
-  bing-wallpaper disable
-      Pause automatic wallpaper updates without uninstalling.
-
-  bing-wallpaper enable
-      Re-enable updates and request an immediate updater run.
-
-USAGE
-  catalogue_usage
-}
-
-
-print_market_usage() {
-  cat <<USAGE
-Usage:
-  bing-wallpaper market
-  bing-wallpaper market MARKET
-  bing-wallpaper market list
-  bing-wallpaper market reset
-
-Show or change the Bing market.
-
-Examples:
-  bing-wallpaper market
-  bing-wallpaper market en-GB
-  bing-wallpaper market en-US
-  bing-wallpaper market fr-FR
-  bing-wallpaper market de-DE
-  bing-wallpaper market list
-  bing-wallpaper market reset
-
-Market format:
-  language-REGION
-
-Examples:
-  en-GB   United Kingdom English
-  en-US   United States English
-  fr-FR   France French
-  de-DE   Germany German
-  ja-JP   Japan Japanese
-
-Changing market clears the last successful update marker and requests an
-immediate updater run.
-USAGE
-}
-
-print_info_usage() {
-  cat <<USAGE
-Usage:
-  bing-wallpaper info
-
-Print the current Bing image information note.
-
-The note is stored beside the downloaded wallpaper using this pattern:
-
-  bing-YYYYMMDD-info.txt
-
-Example:
-
-  ~/Pictures/Bing Wallpaper/bing-20260623-info.txt
-
-The note contains the date, market, image file path, title, copyright/credit,
-and source link from Bing metadata.
-USAGE
-}
-
-
-print_status_usage() {
-  cat <<USAGE
-Usage:
-  bing-wallpaper status
-
-Show the current updater state.
-
-It reports:
-  status enabled/disabled
-  current market
-  last successful update date
-  latest recorded Bing image date
-  current wallpaper path
-  image info file path
-USAGE
-}
-
-print_interval_usage() {
-  cat <<USAGE
-Usage:
-  bing-wallpaper interval
-  bing-wallpaper interval SECONDS
-  bing-wallpaper interval reset
-  bing-wallpaper interval effective
-
-Show or change how often the macOS LaunchAgent checks the wallpaper.
-
-Default: 600 seconds
-Minimum: 60 seconds
-Recommended: 120-600 seconds
-USAGE
-}
-
-print_enable_usage() {
-  cat <<USAGE
-Usage:
-  bing-wallpaper enable
-
-Re-enable automatic wallpaper updates.
-
-This removes the disabled marker and requests an immediate scheduler run.
-
-On macOS, this requests a LaunchAgent kickstart.
-
-Use this after:
-
-  bing-wallpaper disable
-USAGE
-}
-
-print_disable_usage() {
-  cat <<USAGE
-Usage:
-  bing-wallpaper disable
-
-Pause automatic wallpaper updates without uninstalling.
-
-When disabled:
-  scheduled runs exit immediately
-  the current wallpaper is left unchanged
-  the LaunchAgent remains installed
-
-Re-enable with:
-
-  bing-wallpaper enable
-USAGE
-}
-
 # Load the shared catalogue from either the installed command or the checkout.
 CATALOGUE_SCRIPT_DIR="$(cd -- "$(dirname -- "$0")" && pwd)"
 if [[ -f "$CATALOGUE_SCRIPT_DIR/bing-wallpaper-catalogue.sh" ]]; then
@@ -476,6 +301,18 @@ catalogue_lock() {
   fi
 }
 
+# Help and argument handling are shared by both platforms.
+cli_preflight "$@"
+if [[ "${1:-}" == uninstall ]]; then
+  UNINSTALLER="$CATALOGUE_SCRIPT_DIR/bing-wallpaper-uninstall"
+  if [[ ! -f "$UNINSTALLER" ]]; then UNINSTALLER="$CATALOGUE_SCRIPT_DIR/../uninstall.sh"; fi
+  if [[ ! -f "$UNINSTALLER" ]]; then
+    printf 'Uninstaller missing. Re-run the installer from the repository.\n' >&2
+    exit 1
+  fi
+  exec "$UNINSTALLER"
+fi
+
 # Prevent the scheduler and terminal commands from changing the wallpaper or
 # deleting files at the same time. Read-only commands do not need the lock.
 case "${1:-run}" in
@@ -492,8 +329,8 @@ case "${1:-run}" in
     catalogue_dispatch "$@"
     exit $? ;;
   daily)
-    if catalogue_is_help "${2:-}"; then catalogue_usage; exit 0; fi
-    if [[ $# -ne 1 ]]; then catalogue_usage; exit 2; fi
+    if catalogue_is_help "${2:-}"; then cli_command_help daily; exit 0; fi
+    if [[ $# -ne 1 ]]; then cli_command_help daily; exit 2; fi
     OLD_EFFECTIVE="$(catalogue_effective_interval 2>/dev/null || true)"
     CAT_MODE=daily CAT_ID=- CAT_PERIOD=daily CAT_ORDER=sequential CAT_EPOCH=0 CAT_DAY=-
     catalogue_write_state
@@ -505,11 +342,6 @@ esac
 
 case "${1:-run}" in
   enable)
-    if [[ "${2:-}" == "-h" || "${2:-}" == "-help" || "${2:-}" == "--help" || "${2:-}" == "help" ]]; then
-      print_enable_usage
-      exit 0
-    fi
-
     rm -f "$DISABLED_FILE"
     echo "Bing wallpaper updates enabled."
     echo "Triggering a launchd run now."
@@ -525,11 +357,6 @@ case "${1:-run}" in
     ;;
 
   disable)
-    if [[ "${2:-}" == "-h" || "${2:-}" == "-help" || "${2:-}" == "--help" || "${2:-}" == "help" ]]; then
-      print_disable_usage
-      exit 0
-    fi
-
     /bin/date -u +"%Y-%m-%dT%H:%M:%SZ" > "$DISABLED_FILE"
     echo "Bing wallpaper updates disabled."
     echo "Current wallpaper has not been changed."
@@ -539,11 +366,6 @@ case "${1:-run}" in
     ;;
 
   market)
-    if [[ "${2:-}" == "-h" || "${2:-}" == "-help" || "${2:-}" == "--help" || "${2:-}" == "help" ]]; then
-      print_market_usage
-      exit 0
-    fi
-
     if [[ $# -lt 2 ]]; then
       echo "Current market: $MARKET"
       echo
@@ -598,11 +420,6 @@ case "${1:-run}" in
     ;;
 
   interval)
-    if [[ "${2:-}" == "-h" || "${2:-}" == "-help" || "${2:-}" == "--help" || "${2:-}" == "help" ]]; then
-      print_interval_usage
-      exit 0
-    fi
-
     if [[ "${2:-}" == effective ]]; then
       catalogue_effective_interval
       exit 0
@@ -631,7 +448,7 @@ case "${1:-run}" in
       ''|*[!0-9]*)
         echo "Invalid interval: ${2:-}"
         echo
-        print_interval_usage
+        cli_command_help interval
         exit 2
         ;;
     esac
@@ -648,6 +465,21 @@ case "${1:-run}" in
     exit 0
     ;;
 
+  logs)
+    # Use the same interface as Linux; launchd writes separate files.
+    LINES_TO_SHOW="${2:-50}"
+    LOG_FOUND=0
+    for LOG_FILE in /tmp/bing-wallpaper.out.log /tmp/bing-wallpaper.err.log; do
+      if [[ -f "$LOG_FILE" ]]; then
+        printf '==> %s <==\n' "$LOG_FILE"
+        tail -n "$LINES_TO_SHOW" "$LOG_FILE"
+        LOG_FOUND=1
+      fi
+    done
+    if [[ "$LOG_FOUND" == 0 ]]; then echo "No updater logs found yet."; fi
+    exit 0
+    ;;
+
   about)
     echo "bing-wallpaper"
     echo "Repository: $PROJECT_REPO"
@@ -657,11 +489,6 @@ case "${1:-run}" in
     ;;
 
   info)
-    if [[ "${2:-}" == "-h" || "${2:-}" == "-help" || "${2:-}" == "--help" || "${2:-}" == "help" ]]; then
-      print_info_usage
-      exit 0
-    fi
-
     catalogue_load
     SAVED_ID="$(catalogue_current_id || true)"
     if [[ -n "$SAVED_ID" ]]; then
@@ -701,11 +528,6 @@ case "${1:-run}" in
     ;;
 
   status)
-    if [[ "${2:-}" == "-h" || "${2:-}" == "-help" || "${2:-}" == "--help" || "${2:-}" == "help" ]]; then
-      print_status_usage
-      exit 0
-    fi
-
     if [[ -f "$DISABLED_FILE" ]]; then
       echo "Status: disabled"
       echo "Disabled marker: $DISABLED_FILE"

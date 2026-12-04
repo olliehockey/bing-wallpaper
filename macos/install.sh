@@ -13,6 +13,11 @@
 #   BING_MARKET=en-US ./install.sh
 #
 set -euo pipefail
+case "${1:-}" in
+  -h|--help|help) printf 'Usage:\n  ./install.sh\n\nInstall or update bing-wallpaper for the current user.\nSet BING_MARKET to choose a market.\n'; exit 0 ;;
+  '') ;;
+  *) printf 'Unknown argument: %s\n' "$1" >&2; exit 2 ;;
+esac
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 INSTALL_DIR="$HOME/.local/bin"
@@ -32,6 +37,7 @@ echo "==> Copying script to $INSTALL_PATH"
 cp "$SCRIPT_DIR/scripts/bing-wallpaper-macos" "$INSTALL_PATH"
 chmod +x "$INSTALL_PATH"
 cp "$SCRIPT_DIR/../common/catalogue.sh" "$INSTALL_DIR/bing-wallpaper-catalogue.sh"
+install -m 0755 "$SCRIPT_DIR/uninstall.sh" "$INSTALL_DIR/bing-wallpaper-uninstall"
 
 echo "==> Writing LaunchAgent to $PLIST_PATH"
 # Substitute the real install path and chosen market into the plist
@@ -66,9 +72,14 @@ echo "    LaunchAgent:                $PLIST_PATH"
 echo "    stdout log:                 /tmp/bing-wallpaper.out.log"
 echo "    stderr log:                 /tmp/bing-wallpaper.err.log"
 echo
-echo "    To uninstall, run: ./uninstall.sh"
+echo "    To uninstall, run: bing-wallpaper uninstall"
 
 # Create short convenience command.
 SHORT_COMMAND_PATH="$HOME/.local/bin/bing-wallpaper"
 ln -sf "$INSTALL_PATH" "$SHORT_COMMAND_PATH"
 echo "    Command:             $SHORT_COMMAND_PATH"
+
+case ":$PATH:" in
+  *":$INSTALL_DIR:"*) ;;
+  *) printf '\n%s\n' 'To use bing-wallpaper in this terminal, run:' '  export PATH="$HOME/.local/bin:$PATH"' 'Add that line to ~/.zshrc to make it permanent.' ;;
+esac

@@ -23,7 +23,7 @@ This document describes how `bing-wallpaper` is organised and how the updater wo
 
 Installation is explicit by platform.
 
-The root installer scripts are guide scripts only. They detect or describe the platform and point the user to the correct platform folder, but they do not install anything directly.
+The root shell installer and uninstaller detect macOS or Linux and delegate to the corresponding native script. Windows uses the separate PowerShell installer. The native installers copy the uninstaller alongside the CLI, and the built-in uninstall command executes it. Uninstall preserves the data directory. The shared catalogue module also owns the command reference, argument validation, and numbered catalogue selection.
 
 macOS installation is done from:
 

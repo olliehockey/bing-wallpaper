@@ -125,6 +125,17 @@ NOTE
   current "$WALL/bing-$d-UHD.jpg"
 }
 run --help | grep 'catalogue open'
+for cmd in run status about info save catalogue use rotate next daily market interval enable disable logs uninstall; do
+  run "$cmd" --help > "$TMP/help"
+  run help "$cmd" > "$TMP/help2"
+  cmp "$TMP/help" "$TMP/help2"
+  grep -q '^Usage:' "$TMP/help"
+  grep -q '^Examples:' "$TMP/help"
+done
+fail status unexpected
+fail uninstall unexpected
+fail use
+fail catalogue remove
 run catalogue | grep 'No saved'
 fail rotate 1m
 fail rotate 0m

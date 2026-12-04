@@ -3,11 +3,14 @@
 # uninstall.sh — removes bing-wallpaper for the current Linux user.
 #
 # Always removes: the systemd user units and the installed commands.
-# Asks before removing: the downloaded wallpaper images, since those are
-# user content you may want to keep. Your current desktop wallpaper setting
-# is left as it is.
+# Preserves all wallpapers and settings; the current desktop is left unchanged.
 #
 set -euo pipefail
+case "${1:-}" in
+  -h|--help|help) printf 'Usage:\n  bing-wallpaper uninstall\n\nRemove the command and scheduler; keep wallpapers and settings.\n'; exit 0 ;;
+  '') ;;
+  *) printf 'Unknown argument: %s\n' "$1" >&2; exit 2 ;;
+esac
 
 INSTALL_PATH="$HOME/.local/bin/bing-wallpaper-linux"
 SHORT_COMMAND_PATH="$HOME/.local/bin/bing-wallpaper"
@@ -55,16 +58,10 @@ if [[ ! -d "$WALLPAPER_DIR" && -d "$(get_pictures_dir)/Bing Wallpaper" ]]; then
 fi
 
 if [[ -d "$WALLPAPER_DIR" ]]; then
-  echo
-  read -r -p "Also delete ALL wallpapers, including your saved catalogue, in '$WALLPAPER_DIR'? [y/N] " REPLY || REPLY=""
-  if [[ "$REPLY" == "y" || "$REPLY" == "Y" ]]; then
-    rm -rf "$WALLPAPER_DIR"
-    echo "==> Removed $WALLPAPER_DIR"
-    echo "    Your desktop may show a blank background until you pick a new wallpaper."
-  else
-    echo "==> Left $WALLPAPER_DIR in place"
-  fi
+  echo "==> Kept wallpapers and settings in $WALLPAPER_DIR"
 fi
 
 echo
 echo "==> Uninstalled."
+
+rm -f "$HOME/.local/bin/bing-wallpaper-uninstall"

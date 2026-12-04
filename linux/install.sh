@@ -17,6 +17,11 @@
 #   BING_MARKET=en-US ./install.sh
 #
 set -euo pipefail
+case "${1:-}" in
+  -h|--help|help) printf 'Usage:\n  ./install.sh\n\nInstall or update bing-wallpaper for the current user.\nSet BING_MARKET to choose a market.\n'; exit 0 ;;
+  '') ;;
+  *) printf 'Unknown argument: %s\n' "$1" >&2; exit 2 ;;
+esac
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 INSTALL_DIR="$HOME/.local/bin"
@@ -96,6 +101,7 @@ fi
 echo "==> Copying script to $INSTALL_PATH"
 install -m 0755 "$SCRIPT_DIR/scripts/bing-wallpaper-linux" "$INSTALL_PATH"
 install -m 0644 "$SCRIPT_DIR/../common/catalogue.sh" "$INSTALL_DIR/bing-wallpaper-catalogue.sh"
+install -m 0755 "$SCRIPT_DIR/uninstall.sh" "$INSTALL_DIR/bing-wallpaper-uninstall"
 ln -sf "$INSTALL_PATH" "$SHORT_COMMAND_PATH"
 
 INTERVAL="$("$INSTALL_PATH" interval effective)"
@@ -134,10 +140,10 @@ case ":$PATH:" in
   *":$INSTALL_DIR:"*) ;;
   *)
     echo "    Note: $INSTALL_DIR is not on your PATH in this terminal."
-    echo "    Open a new terminal, or add this to ~/.bashrc:"
+    echo "    Run this now, and add it to ~/.bashrc (or your shell configuration):"
     echo "      export PATH=\"\$HOME/.local/bin:\$PATH\""
     echo
     ;;
 esac
 
-echo "    To uninstall, run: ./uninstall.sh"
+echo "    To uninstall, run: bing-wallpaper uninstall"
