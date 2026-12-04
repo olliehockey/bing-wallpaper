@@ -39,7 +39,6 @@ get_pictures_dir() {
 
 WALLPAPER_DIR="$(get_pictures_dir)/Bing-Wallpaper"
 LEGACY_WALLPAPER_DIR="$(get_pictures_dir)/Bing Wallpaper"
-INTERVAL_FILE="$WALLPAPER_DIR/.interval"
 MARKET_FILE="$WALLPAPER_DIR/.market"
 
 if grep -qi microsoft /proc/version 2>/dev/null; then
@@ -97,16 +96,7 @@ echo "==> Copying script to $INSTALL_PATH"
 install -m 0755 "$SCRIPT_DIR/scripts/bing-wallpaper-linux" "$INSTALL_PATH"
 ln -sf "$INSTALL_PATH" "$SHORT_COMMAND_PATH"
 
-INTERVAL="600"
-if [[ -f "$INTERVAL_FILE" ]]; then
-  INTERVAL="$(tr -d '[:space:]' < "$INTERVAL_FILE")"
-  case "$INTERVAL" in
-    ''|*[!0-9]*) INTERVAL="600" ;;
-  esac
-  if (( INTERVAL < 60 )); then
-    INTERVAL="60"
-  fi
-fi
+INTERVAL="$("$INSTALL_PATH" interval effective | tail -n 1)"
 
 echo "==> Writing systemd user units to $SYSTEMD_USER_DIR"
 sed -e "s|__INSTALL_PATH__|$INSTALL_PATH|" \

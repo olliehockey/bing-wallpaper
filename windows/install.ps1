@@ -1,9 +1,6 @@
 $ErrorActionPreference = "Stop"
 
 $TaskName = "Bing Wallpaper"
-$IntervalFile = Join-Path $env:USERPROFILE "Pictures\Bing Wallpaper\.interval"
-$DefaultIntervalSeconds = 600
-$MinimumIntervalSeconds = 60
 $InstallDir = Join-Path $env:LOCALAPPDATA "Programs\bing-wallpaper"
 $RepoDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $SourceScript = Join-Path $RepoDir "scripts\bing-wallpaper-windows.ps1"
@@ -57,25 +54,7 @@ else {
 }
 
 
-function Get-InstallIntervalSeconds {
-    $Interval = $DefaultIntervalSeconds
-
-    if (Test-Path -LiteralPath $IntervalFile) {
-        $RawInterval = (Get-Content -LiteralPath $IntervalFile -Raw).Trim()
-
-        if ($RawInterval -match '^\d+$') {
-            $Interval = [int]$RawInterval
-        }
-    }
-
-    if ($Interval -lt $MinimumIntervalSeconds) {
-        $Interval = $MinimumIntervalSeconds
-    }
-
-    return $Interval
-}
-
-$IntervalSeconds = Get-InstallIntervalSeconds
+$IntervalSeconds = & $InstalledScript interval effective
 
 Write-Host "==> Creating scheduled task"
 

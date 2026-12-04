@@ -3,7 +3,10 @@ param(
     [string]$Command = "run",
 
     [Parameter(Position = 1)]
-    [string]$Argument = ""
+    [string]$Argument = "",
+
+    [Parameter(Position = 2, ValueFromRemainingArguments = $true)]
+    [string[]]$RemainingArguments = @()
 )
 
 $ErrorActionPreference = "Stop"
@@ -93,7 +96,7 @@ function Get-IntervalSeconds {
 }
 
 function Update-ScheduledTaskInterval {
-    $Interval = Get-IntervalSeconds
+    $Interval = Get-EffectiveIntervalSeconds
     $Task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
 
     if (-not $Task) {
@@ -324,6 +327,18 @@ function Get-CatalogueMode {
     return "daily"
 }
 
+function Show-CatalogueMode {
+    $Mode, $Id, $Day, $Duration, $Timestamp = (Get-CatalogueMode) -split ' ', 5
+    if ($Mode -eq "rotate") {
+        if (-not $Duration) { $Duration = "daily" }
+        Write-Host "Wallpaper mode: rotate ($Duration)"
+    }
+    else {
+        Write-Host "Wallpaper mode: $Mode"
+    }
+    if ($Id) { Write-Host "Selected saved wallpaper: $Id" }
+}
+
 function Move-CatalogueFile {
     param([string]$Source, [string]$Destination)
 
@@ -399,7 +414,7 @@ function Get-SavedWallpapers {
 }
 
 function Show-Catalogue {
-    Write-Host "Wallpaper mode: $(Get-CatalogueMode)"
+    Show-CatalogueMode
     $Images = @(Get-SavedWallpapers)
     if ($Images.Count -eq 0) {
         Write-Host "No saved wallpapers. Run bing-wallpaper save to add one."
@@ -414,35 +429,146 @@ function Show-Catalogue {
 function Set-SavedWallpaper {
     param([string]$Id)
 
-    if ($Id -cnotmatch '^[0-9]{8}-[a-f0-9]{12}$') {
-        throw "Invalid saved wallpaper ID. Run bing-wallpaper catalogue to see saved IDs."
-    }
-    $Image = Join-Path $CatalogueDir "$Id.jpg"
-    if (-not (Test-Path -LiteralPath $Image -PathType Leaf)) {
-        throw "Saved wallpaper not found. Run bing-wallpaper catalogue to see saved IDs."
-    }
+    $Image = Get-SavedWallpaperPath $Id
     if (-not (Test-SamePath (Get-CurrentWallpaper) $Image) -and -not (Set-BingWallpaper -ImagePath $Image)) {
         throw "Windows did not confirm the saved wallpaper was set."
     }
 }
 
+function Get-SavedWallpaperPath {
+    param([string]$Id)
+
+    if ($Id -cmatch '^[0-9]{8}-[a-f0-9]{12}$') {
+        $Image = Join-Path $CatalogueDir "$Id.jpg"
+        if (Test-Path -LiteralPath $Image -PathType Leaf) {
+            return $Image
+        }
+    }
+    throw "Saved wallpaper not found. Run bing-wallpaper catalogue to see saved IDs."
+}
+
+function Invoke-CatalogueCommand {
+    param([string]$Action, [string[]]$Remaining)
+
+    if ([string]::IsNullOrEmpty($Action)) { $Action = "list" }
+    switch ("$Action/$($Remaining.Count)") {
+        "list/0" { Show-Catalogue }
+        "path/0" { Write-Output $CatalogueDir }
+        "open/0" {
+            New-Item -ItemType Directory -Path $CatalogueDir -Force | Out-Null
+            Invoke-Item -LiteralPath $CatalogueDir
+        }
+        "open/1" { Invoke-Item -LiteralPath (Get-SavedWallpaperPath $Remaining[0]) }
+        "remove/1" {
+            $Id = $Remaining[0]
+            $Image = Get-SavedWallpaperPath $Id
+            $Selection = (Get-CatalogueMode) -split ' '
+            if ($Selection.Count -gt 1 -and $Selection[1] -eq $Id) {
+                throw "This wallpaper is selected. Run bing-wallpaper use with another ID, or run bing-wallpaper daily before removing it."
+            }
+            Remove-Item -LiteralPath $Image
+            $TitleFile = Join-Path $CatalogueDir "$Id.title"
+            if (Test-Path -LiteralPath $TitleFile -PathType Leaf) {
+                Remove-Item -LiteralPath $TitleFile
+            }
+            Write-Host "Removed $Id"
+        }
+        default {
+            Write-Host "Usage: bing-wallpaper catalogue [list | path | open [ID] | remove ID]"
+            exit 2
+        }
+    }
+}
+
+function Get-RotationSeconds {
+    param([string]$Duration)
+
+    if ($Duration -cmatch '^([1-9][0-9]{0,8})([mh])$') {
+        $Amount = [long]$Matches[1]
+        if ($Matches[2] -eq "m") { return ($Amount * 60) }
+        return ($Amount * 3600)
+    }
+}
+
+function Get-EffectiveIntervalSeconds {
+    $Selection = (Get-CatalogueMode) -split ' '
+    if ($Selection.Count -gt 3 -and $Selection[0] -eq "rotate" -and (Get-RotationSeconds $Selection[3])) {
+        return $MinimumIntervalSeconds
+    }
+
+    return Get-IntervalSeconds
+}
+
+function Update-WallpaperSchedule {
+    param([int]$PreviousInterval)
+
+    if ($PreviousInterval -ne (Get-EffectiveIntervalSeconds)) {
+        Update-ScheduledTaskInterval
+    }
+}
+
 function Invoke-CatalogueRotation {
-    param([string]$Previous, [string]$Id, [string]$RotatedOn)
+    param([string]$Previous, [string]$Id, [string]$RotatedOn, [string]$Duration, [string]$RotatedAt)
 
     $Today = Get-Date -Format "yyyy-MM-dd"
+    $Now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
     $Images = @(Get-SavedWallpapers | ForEach-Object { $_.BaseName })
     if ($Images.Count -eq 0) {
         throw "No saved wallpapers. Run bing-wallpaper save to add one."
     }
+
     $Index = [Array]::IndexOf($Images, $Id)
-    if ($Index -lt 0 -or $RotatedOn -ne $Today) {
-        $Id = $Images[($Index + 1) % $Images.Count]
+    $Elapsed = if ($RotatedAt -match '^[0-9]{1,12}$') { $Now - [long]$RotatedAt } else { -1 }
+    $Advance = $Index -lt 0
+    if ($Duration -eq "daily") {
+        $Advance = $Advance -or $RotatedOn -ne $Today
     }
+    else {
+        $Seconds = Get-RotationSeconds $Duration
+        if (-not $Seconds) { throw "Invalid rotation interval. Run bing-wallpaper rotate daily to reset it." }
+        $Advance = $Advance -or $Elapsed -ge $Seconds
+    }
+
+    if ($Advance) {
+        $Id = $Images[($Index + 1) % $Images.Count]
+        $RotatedOn = $Today
+        $RotatedAt = $Now
+        $Elapsed = 0
+    }
+
+    $Mode = "rotate $Id $RotatedOn"
+    if ($Duration -ne "daily") {
+        if ($Elapsed -lt 0) { $RotatedAt = $Now }
+        $Mode = "$Mode $Duration $RotatedAt"
+    }
+
+    if ((Get-CatalogueMode) -ne $Previous) { return }
     Set-SavedWallpaper $Id
-    $Mode = "rotate $Id $Today"
     if ($Mode -ne $Previous -and (Get-CatalogueMode) -eq $Previous) {
         Set-CatalogueMode $Mode
     }
+}
+
+function Start-CatalogueRotation {
+    param([string]$Requested)
+
+    if ($Requested -and $Requested -cne "daily" -and -not (Get-RotationSeconds $Requested)) {
+        Write-Host "Usage: bing-wallpaper rotate [daily | MINUTESm | HOURSh]"
+        exit 2
+    }
+
+    $Previous = Get-CatalogueMode
+    $Mode, $Id, $RotatedOn, $Duration, $RotatedAt = $Previous -split ' ', 5
+    if (-not $Duration) { $Duration = "daily" }
+    if ($Mode -ne "rotate" -or ($Requested -and $Requested -ne $Duration)) {
+        $RotatedOn = Get-Date -Format "yyyy-MM-dd"
+        $RotatedAt = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+        $Duration = if ($Requested) { $Requested } else { "daily" }
+    }
+    $CheckInterval = Get-EffectiveIntervalSeconds
+    Invoke-CatalogueRotation $Previous $Id $RotatedOn $Duration $RotatedAt
+    Update-WallpaperSchedule $CheckInterval
+    Show-CatalogueMode
 }
 
 function Show-Usage {
@@ -460,14 +586,14 @@ function Show-Usage {
     Write-Host "  bing-wallpaper save"
     Write-Host "      Keep a permanent copy of the latest downloaded Bing wallpaper."
     Write-Host ""
-    Write-Host "  bing-wallpaper catalogue"
-    Write-Host "      List saved wallpapers and their IDs."
+    Write-Host "  bing-wallpaper catalogue [list | path | open [ID] | remove ID]"
+    Write-Host "      List saved wallpapers, print or open the folder, preview an image, or remove it."
     Write-Host ""
     Write-Host "  bing-wallpaper use ID"
     Write-Host "      Set and keep a saved wallpaper."
     Write-Host ""
-    Write-Host "  bing-wallpaper rotate"
-    Write-Host "      Cycle through saved wallpapers once per day."
+    Write-Host "  bing-wallpaper rotate [daily | MINUTESm | HOURSh]"
+    Write-Host "      Cycle through saved wallpapers, for example every 15m or 2h."
     Write-Host ""
     Write-Host "  bing-wallpaper daily"
     Write-Host "      Return to Bing's daily wallpaper."
@@ -637,8 +763,9 @@ function Show-DisableUsage {
 
 $Command = $Command.ToLowerInvariant()
 
-if ($Command -in @("save", "catalogue", "use", "rotate", "daily")) {
-    if ($args.Count -gt 0 -or (($Command -eq "use") -ne [bool]$Argument)) {
+if ($Command -in @("save", "use", "rotate", "daily")) {
+    if ($RemainingArguments.Count -gt 0 -or ($Command -eq "use" -and -not $Argument) -or
+        ($Command -in @("save", "daily") -and $Argument)) {
         Show-Usage
         exit 2
     }
@@ -651,29 +778,28 @@ switch ($Command) {
     }
 
     "catalogue" {
-        Show-Catalogue
+        Invoke-CatalogueCommand $Argument $RemainingArguments
         exit 0
     }
 
     "use" {
+        $CheckInterval = Get-EffectiveIntervalSeconds
         Set-SavedWallpaper $Argument
         Set-CatalogueMode "pinned $Argument"
+        Update-WallpaperSchedule $CheckInterval
         Write-Host "Using saved wallpaper $Argument"
         exit 0
     }
 
     "rotate" {
-        $Previous = Get-CatalogueMode
-        $Mode, $Id, $RotatedOn = $Previous -split ' ', 3
-        if ($Mode -eq "pinned") {
-            $RotatedOn = Get-Date -Format "yyyy-MM-dd"
-        }
-        Invoke-CatalogueRotation $Previous $Id $RotatedOn
+        Start-CatalogueRotation $Argument
         exit 0
     }
 
     "daily" {
+        $CheckInterval = Get-EffectiveIntervalSeconds
         Set-CatalogueMode "daily"
+        Update-WallpaperSchedule $CheckInterval
     }
 
     "enable" {
@@ -776,6 +902,11 @@ switch ($Command) {
     }
 
     "interval" {
+        if ($Argument -eq "effective" -and $RemainingArguments.Count -eq 0) {
+            Get-EffectiveIntervalSeconds
+            exit 0
+        }
+
         if (@("-h", "-help", "--help", "help") -contains $Argument) {
             Show-IntervalUsage
             exit 0
@@ -783,6 +914,7 @@ switch ($Command) {
 
         if ([string]::IsNullOrWhiteSpace($Argument)) {
             Write-Host "Current interval: $(Get-IntervalSeconds) seconds"
+            Write-Host "Effective check interval: $(Get-EffectiveIntervalSeconds) seconds"
             Write-Host ""
             Write-Host "Change interval with:"
             Write-Host "  bing-wallpaper interval 120"
@@ -891,7 +1023,7 @@ switch ($Command) {
             Write-Host "Updates are allowed."
         }
 
-        Write-Host "Wallpaper mode: $(Get-CatalogueMode)"
+        Show-CatalogueMode
         Write-Host "Current market: $Market"
 
         if (Test-Path -LiteralPath $SuccessFile) {
@@ -968,14 +1100,15 @@ if (Test-Path -LiteralPath $DisabledFile) {
 }
 
 $CatalogueMode = Get-CatalogueMode
-$Mode, $Id, $RotatedOn = $CatalogueMode -split ' ', 3
+$Mode, $Id, $RotatedOn, $Duration, $RotatedAt = $CatalogueMode -split ' ', 5
 switch ($Mode) {
     "pinned" {
         Set-SavedWallpaper $Id
         exit 0
     }
     "rotate" {
-        Invoke-CatalogueRotation $CatalogueMode $Id $RotatedOn
+        if (-not $Duration) { $Duration = "daily" }
+        Invoke-CatalogueRotation $CatalogueMode $Id $RotatedOn $Duration $RotatedAt
         exit 0
     }
     "daily" {}

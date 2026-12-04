@@ -109,24 +109,35 @@ Run these commands from the terminal on macOS, Linux, or Windows.
 | --- | --- |
 | `bing-wallpaper save` | Copies the latest downloaded Bing image into your catalogue. |
 | `bing-wallpaper catalogue` | Lists saved images by ID, with titles when available, and shows the active mode. |
+| `bing-wallpaper catalogue path` | Prints the folder path. |
+| `bing-wallpaper catalogue open` | Opens the folder in your file manager so you can browse thumbnails. |
+| `bing-wallpaper catalogue open ID` | Previews one saved image in your default image viewer. |
+| `bing-wallpaper catalogue remove ID` | Permanently deletes one saved copy. |
 | `bing-wallpaper use ID` | Applies a saved image and keeps it selected across scheduled runs. |
-| `bing-wallpaper rotate` | Cycles through saved images in catalogue order. |
+| `bing-wallpaper rotate` | Starts daily rotation or continues the current rotation setting. |
+| `bing-wallpaper rotate 15m` | Rotates every 15 minutes. |
+| `bing-wallpaper rotate 2h` | Rotates every 2 hours. |
+| `bing-wallpaper rotate daily` | Rotates once per local calendar day. |
 | `bing-wallpaper daily` | Switches back to Bing's daily wallpaper. |
 
 Run `bing-wallpaper` once before your first save if you haven't downloaded an
-image yet. To select an image, copy its ID from `bing-wallpaper catalogue` and
-pass it to `bing-wallpaper use`.
+image yet. Copy an ID from the catalogue to preview, use, or remove that image.
+To delete the selected image, first use another saved image or switch to
+Bing's daily wallpaper.
 
 Saved images are kept in the `Saved` folder inside the updater's picture
 directory. They survive daily image cleanup, and saving the same image again
 reuses its ID. On macOS and Linux, choose to keep downloaded wallpapers if
 the uninstaller asks whether to delete the picture directory.
 
-Rotation starts with the pinned image, or the first saved image if none is
-pinned. The existing scheduler advances one image on its first run of each
-new local day and wraps after the last image. Pinned and rotating wallpapers
-work offline. Use `bing-wallpaper disable` to pause scheduled changes and
-`bing-wallpaper enable` to resume them.
+Rotation follows catalogue order, starting with the currently selected image
+or the first saved image. Timed rotation accepts whole minutes or hours and
+uses the first scheduled check after the interval has elapsed. It checks once
+per minute during timed rotation. Daily rotation advances on the first check
+of a new local day. After sleep or a pause, it advances one image and continues
+from there. Pinned and rotating wallpapers work offline. Use
+`bing-wallpaper disable` to pause scheduled changes and `bing-wallpaper enable`
+to resume them.
 
 ## Behaviour
 

@@ -119,7 +119,7 @@ get_interval_seconds() {
 
 reload_launch_agent_interval() {
   local interval
-  interval="$(get_interval_seconds)"
+  interval="$(get_effective_interval_seconds)"
 
   if [[ ! -f "$LAUNCH_AGENT_PATH" ]]; then
     echo "LaunchAgent not found at: $LAUNCH_AGENT_PATH"
@@ -285,6 +285,16 @@ get_catalogue_mode() {
   fi
 }
 
+print_catalogue_mode() {
+  local mode image_id duration
+  read -r mode image_id _ duration _ <<< "$(get_catalogue_mode)"
+  case "$mode" in
+    pinned) printf 'Wallpaper mode: pinned\nSelected saved wallpaper: %s\n' "$image_id" ;;
+    rotate) printf 'Wallpaper mode: rotate (%s)\nSelected saved wallpaper: %s\n' "${duration:-daily}" "$image_id" ;;
+    *) printf 'Wallpaper mode: %s\n' "$mode" ;;
+  esac
+}
+
 set_catalogue_mode() (
   local tmp
   tmp="$(mktemp "$WALLPAPER_DIR/.wallpaper-mode.XXXXXX")" || return 1
@@ -336,7 +346,7 @@ save_wallpaper() (
 
 list_catalogue() {
   local image image_id title found=0
-  echo "Wallpaper mode: $(get_catalogue_mode)"
+  print_catalogue_mode
   for image in "$CATALOGUE_DIR"/*.jpg(N); do
     [[ -f "$image" ]] || continue
     image_id="$(saved_id "$image")"
@@ -369,30 +379,141 @@ next_saved_id() {
 }
 
 apply_saved_wallpaper() {
-  local image_id="$1" image="$CATALOGUE_DIR/$1.jpg"
-  if ! valid_saved_id "$image_id" || [[ ! -f "$image" ]]; then
-    echo "Saved wallpaper not found. Run bing-wallpaper catalogue to see saved IDs." >&2
-    return 1
-  fi
+  local image
+  image="$(saved_wallpaper_path "$1")" || return 1
   if [[ "$(get_current_wallpaper)" != "$image" ]]; then
     set_wallpaper "$image" || return 1
   fi
 }
 
+saved_wallpaper_path() {
+  local image_id="$1"
+  if ! valid_saved_id "$image_id" || [[ ! -f "$CATALOGUE_DIR/$image_id.jpg" ]]; then
+    echo "Saved wallpaper not found. Run bing-wallpaper catalogue to see saved IDs." >&2
+    return 1
+  fi
+  printf '%s\n' "$CATALOGUE_DIR/$image_id.jpg"
+}
+
+catalogue_command() {
+  local image selected
+  case "${1:-list}:$#" in
+    list:0|list:1) list_catalogue ;;
+    path:1) printf '%s\n' "$CATALOGUE_DIR" ;;
+    open:1)
+      mkdir -p "$CATALOGUE_DIR"
+      open "$CATALOGUE_DIR"
+      ;;
+    open:2)
+      image="$(saved_wallpaper_path "$2")" || return 1
+      open "$image"
+      ;;
+    remove:2)
+      image="$(saved_wallpaper_path "$2")" || return 1
+      read -r _ selected _ <<< "$(get_catalogue_mode)"
+      if [[ "$selected" == "$2" ]]; then
+        echo "This wallpaper is selected. Run bing-wallpaper use with another ID, or run bing-wallpaper daily before removing it." >&2
+        return 1
+      fi
+      rm -- "$image"
+      rm -f -- "$CATALOGUE_DIR/$2.title"
+      echo "Removed $2"
+      ;;
+    *)
+      echo "Usage: bing-wallpaper catalogue [list | path | open [ID] | remove ID]" >&2
+      return 2
+      ;;
+  esac
+}
+
+rotation_seconds() {
+  local duration="$1"
+  if [[ "$duration" =~ ^[1-9][0-9]{0,8}[mh]$ ]]; then
+    case "$duration" in
+      *m) echo "$(( ${duration%m} * 60 ))" ;;
+      *h) echo "$(( ${duration%h} * 3600 ))" ;;
+    esac
+  else
+    return 1
+  fi
+}
+
+get_effective_interval_seconds() {
+  local mode duration
+  read -r mode _ _ duration _ <<< "$(get_catalogue_mode)"
+  if [[ "$mode" == rotate ]] && rotation_seconds "$duration" >/dev/null; then
+    echo "$MIN_INTERVAL_SECONDS"
+  else
+    get_interval_seconds
+  fi
+}
+
+refresh_wallpaper_schedule() {
+  if [[ "$1" != "$(get_effective_interval_seconds)" ]]; then
+    reload_launch_agent_interval
+  fi
+}
+
 rotate_catalogue() {
-  local previous="$1" image_id="$2" rotated_on="$3" today
+  local previous="$1" image_id="$2" rotated_on="$3" duration="$4" rotated_at="$5"
+  local today now seconds next_mode advance=0
   today="$(date +%F)"
-  if [[ "$rotated_on" != "$today" || ! -f "$CATALOGUE_DIR/$image_id.jpg" ]]; then
+  now="$(date +%s)"
+
+  if ! valid_saved_id "$image_id" || [[ ! -f "$CATALOGUE_DIR/$image_id.jpg" ]]; then
+    advance=1
+  elif [[ "$duration" == daily ]]; then
+    if [[ "$rotated_on" != "$today" ]]; then advance=1; fi
+  else
+    seconds="$(rotation_seconds "$duration")" || return 1
+    if [[ "$rotated_at" =~ ^[0-9]{1,12}$ ]] && (( now - rotated_at >= seconds )); then
+      advance=1
+    fi
+  fi
+
+  if (( advance )); then
     image_id="$(next_saved_id "$image_id")"
+    rotated_on="$today"
+    rotated_at="$now"
   fi
   if [[ -z "$image_id" ]]; then
     echo "No saved wallpapers. Run bing-wallpaper save to add one." >&2
     return 1
   fi
-  apply_saved_wallpaper "$image_id" || return 1
-  if [[ "$previous" != "rotate $image_id $today" && "$previous" == "$(get_catalogue_mode)" ]]; then
-    set_catalogue_mode rotate "$image_id" "$today"
+
+  next_mode="rotate $image_id $rotated_on"
+  if [[ "$duration" != daily ]]; then
+    if [[ ! "$rotated_at" =~ ^[0-9]{1,12}$ ]] || (( rotated_at > now )); then
+      rotated_at="$now"
+    fi
+    next_mode="$next_mode $duration $rotated_at"
   fi
+
+  [[ "$previous" == "$(get_catalogue_mode)" ]] || return 0
+  apply_saved_wallpaper "$image_id" || return 1
+  if [[ "$previous" != "$next_mode" && "$previous" == "$(get_catalogue_mode)" ]]; then
+    set_catalogue_mode "$next_mode"
+  fi
+}
+
+start_catalogue_rotation() {
+  local requested="${1:-}" previous mode image_id day duration epoch check_interval
+  previous="$(get_catalogue_mode)"
+  read -r mode image_id day duration epoch <<< "$previous"
+  duration="${duration:-daily}"
+  if [[ -n "$requested" && "$requested" != daily ]] && ! rotation_seconds "$requested" >/dev/null; then
+    echo "Usage: bing-wallpaper rotate [daily | MINUTESm | HOURSh]" >&2
+    return 2
+  fi
+  if [[ "$mode" != rotate || ( -n "$requested" && "$requested" != "$duration" ) ]]; then
+    day="$(date +%F)"
+    epoch="$(date +%s)"
+    duration="${requested:-daily}"
+  fi
+  check_interval="$(get_effective_interval_seconds)"
+  rotate_catalogue "$previous" "$image_id" "$day" "$duration" "$epoch" || return 1
+  refresh_wallpaper_schedule "$check_interval" || return 1
+  print_catalogue_mode
 }
 
 print_usage() {
@@ -411,14 +532,14 @@ Commands:
   bing-wallpaper save
       Keep a permanent copy of the latest downloaded Bing wallpaper.
 
-  bing-wallpaper catalogue
-      List saved wallpapers and their IDs.
+  bing-wallpaper catalogue [list | path | open [ID] | remove ID]
+      List saved wallpapers, print or open the folder, preview an image, or remove it.
 
   bing-wallpaper use ID
       Set and keep a saved wallpaper.
 
-  bing-wallpaper rotate
-      Cycle through saved wallpapers once per day.
+  bing-wallpaper rotate [daily | MINUTESm | HOURSh]
+      Cycle through saved wallpapers, for example every 15m or 2h.
 
   bing-wallpaper daily
       Return to Bing's daily wallpaper.
@@ -584,34 +705,35 @@ USAGE
 }
 
 case "${1:-run}" in
-  save|catalogue|use|rotate|daily)
-    if [[ $# -ne 1 && ( "$1" != use || $# -ne 2 ) ]]; then
+  catalogue)
+    shift
+    catalogue_command "$@"
+    exit
+    ;;
+
+  save|use|rotate|daily)
+    if [[ ( "$1" == use && $# -ne 2 ) ||
+          ( "$1" == rotate && $# -gt 2 ) ||
+          ( "$1" != use && "$1" != rotate && $# -ne 1 ) ]]; then
       print_usage >&2
       exit 2
     fi
     case "$1" in
       save) save_wallpaper; exit ;;
-      catalogue) list_catalogue; exit ;;
       use)
-        if [[ $# -ne 2 ]]; then
-          echo "Usage: bing-wallpaper use ID" >&2
-          exit 2
-        fi
+        CHECK_INTERVAL="$(get_effective_interval_seconds)"
         apply_saved_wallpaper "$2"
         set_catalogue_mode pinned "$2"
+        refresh_wallpaper_schedule "$CHECK_INTERVAL"
         echo "Using saved wallpaper $2"
         exit
         ;;
-      rotate)
-        CATALOGUE_MODE="$(get_catalogue_mode)"
-        read -r MODE SAVED_ID ROTATED_ON <<< "$CATALOGUE_MODE"
-        if [[ "$MODE" == pinned && -f "$CATALOGUE_DIR/$SAVED_ID.jpg" ]]; then
-          ROTATED_ON="$(date +%F)"
-        fi
-        rotate_catalogue "$CATALOGUE_MODE" "$SAVED_ID" "$ROTATED_ON"
-        exit
+      rotate) start_catalogue_rotation "${2:-}"; exit ;;
+      daily)
+        CHECK_INTERVAL="$(get_effective_interval_seconds)"
+        set_catalogue_mode daily
+        refresh_wallpaper_schedule "$CHECK_INTERVAL"
         ;;
-      daily) set_catalogue_mode daily ;;
     esac
     ;;
 
@@ -704,6 +826,11 @@ case "${1:-run}" in
     ;;
 
   interval)
+    if [[ "${2:-}" == effective && $# -eq 2 ]]; then
+      get_effective_interval_seconds
+      exit 0
+    fi
+
     if [[ "${2:-}" == "-h" || "${2:-}" == "-help" || "${2:-}" == "--help" || "${2:-}" == "help" ]]; then
       print_interval_usage
       exit 0
@@ -711,6 +838,7 @@ case "${1:-run}" in
 
     if [[ $# -lt 2 ]]; then
       echo "Current interval: $(get_interval_seconds) seconds"
+      echo "Effective check interval: $(get_effective_interval_seconds) seconds"
       echo
       echo "Change interval with:"
       echo "  bing-wallpaper interval 120"
@@ -807,7 +935,7 @@ case "${1:-run}" in
       echo "Updates are allowed."
     fi
 
-    echo "Wallpaper mode: $(get_catalogue_mode)"
+    print_catalogue_mode
     echo "Current market: $MARKET"
 
     if [[ -f "$SUCCESS_FILE" ]]; then
@@ -860,10 +988,10 @@ if [[ -f "$DISABLED_FILE" ]]; then
 fi
 
 CATALOGUE_MODE="$(get_catalogue_mode)"
-read -r MODE SAVED_ID ROTATED_ON <<< "$CATALOGUE_MODE"
+read -r MODE SAVED_ID ROTATED_ON ROTATION_DURATION ROTATED_AT <<< "$CATALOGUE_MODE"
 case "$MODE" in
   pinned) apply_saved_wallpaper "$SAVED_ID"; exit ;;
-  rotate) rotate_catalogue "$CATALOGUE_MODE" "$SAVED_ID" "$ROTATED_ON"; exit ;;
+  rotate) rotate_catalogue "$CATALOGUE_MODE" "$SAVED_ID" "$ROTATED_ON" "${ROTATION_DURATION:-daily}" "$ROTATED_AT"; exit ;;
   daily) ;;
   *) echo "Invalid wallpaper mode. Run bing-wallpaper daily to reset it." >&2; exit 1 ;;
 esac
