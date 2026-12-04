@@ -101,9 +101,25 @@ After installation, all platforms support:
     bing-wallpaper disable
     bing-wallpaper enable
 
+## Saved wallpaper catalogue (macOS and Linux)
+
+Save a Bing wallpaper before the next daily download removes it:
+
+    bing-wallpaper save
+    bing-wallpaper catalogue
+    bing-wallpaper catalogue open
+    bing-wallpaper use ID
+    bing-wallpaper rotate 15m --shuffle
+    bing-wallpaper daily
+
+Use the ID shown by `catalogue`. Saved images and their original information
+notes are kept separately from daily downloads. See the platform README for
+all catalogue commands, timing, and removal behaviour. Windows currently
+continues to support the original daily updater.
+
 ## Behaviour
 
-When enabled:
+When enabled in daily mode:
 
 - the updater runs automatically
 - it downloads today's Bing wallpaper if needed

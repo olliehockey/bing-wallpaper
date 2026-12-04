@@ -43,7 +43,7 @@ done
 systemctl --user daemon-reload >/dev/null 2>&1 || true
 systemctl --user reset-failed "$SERVICE_NAME" "$TIMER_NAME" >/dev/null 2>&1 || true
 
-for path in "$INSTALL_PATH" "$SHORT_COMMAND_PATH"; do
+for path in "$INSTALL_PATH" "$SHORT_COMMAND_PATH" "$HOME/.local/bin/bing-wallpaper-catalogue.sh"; do
   if [[ -e "$path" || -L "$path" ]]; then
     echo "==> Removing $path"
     rm -f "$path"
@@ -56,7 +56,7 @@ fi
 
 if [[ -d "$WALLPAPER_DIR" ]]; then
   echo
-  read -r -p "Also delete downloaded wallpapers in '$WALLPAPER_DIR'? [y/N] " REPLY || REPLY=""
+  read -r -p "Also delete ALL wallpapers, including your saved catalogue, in '$WALLPAPER_DIR'? [y/N] " REPLY || REPLY=""
   if [[ "$REPLY" == "y" || "$REPLY" == "Y" ]]; then
     rm -rf "$WALLPAPER_DIR"
     echo "==> Removed $WALLPAPER_DIR"

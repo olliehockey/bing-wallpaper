@@ -90,8 +90,8 @@ print_market_list() {
 }
 
 if ! is_valid_market "$MARKET"; then
-  echo "Saved/default market is not supported: $MARKET"
-  echo "Falling back to en-GB."
+  echo "Saved/default market is not supported: $MARKET" >&2
+  echo "Falling back to en-GB." >&2
   MARKET="en-GB"
 fi
 
@@ -117,7 +117,7 @@ get_interval_seconds() {
 
 reload_launch_agent_interval() {
   local interval
-  interval="$(get_interval_seconds)"
+  interval="$(catalogue_effective_interval)"
 
   if [[ ! -f "$LAUNCH_AGENT_PATH" ]]; then
     echo "LaunchAgent not found at: $LAUNCH_AGENT_PATH"
@@ -313,6 +313,7 @@ Commands:
       Re-enable updates and request an immediate updater run.
 
 USAGE
+  catalogue_usage
 }
 
 
@@ -394,6 +395,7 @@ Usage:
   bing-wallpaper interval
   bing-wallpaper interval SECONDS
   bing-wallpaper interval reset
+  bing-wallpaper interval effective
 
 Show or change how often the macOS LaunchAgent checks the wallpaper.
 
@@ -437,6 +439,69 @@ Re-enable with:
   bing-wallpaper enable
 USAGE
 }
+
+# Load the shared catalogue from either the installed command or the checkout.
+CATALOGUE_SCRIPT_DIR="$(cd -- "$(dirname -- "$0")" && pwd)"
+if [[ -f "$CATALOGUE_SCRIPT_DIR/bing-wallpaper-catalogue.sh" ]]; then
+  source "$CATALOGUE_SCRIPT_DIR/bing-wallpaper-catalogue.sh"
+else
+  source "$CATALOGUE_SCRIPT_DIR/../../common/catalogue.sh"
+fi
+
+catalogue_prepare_desktop() { :; }
+catalogue_get_current() { get_current_wallpaper; }
+catalogue_wallpaper_is_set() {
+  local all_desktops wallpaper_path
+  local -a desktop_paths
+  all_desktops="$(/usr/bin/osascript -e 'tell application "System Events" to get picture of every desktop' 2>/dev/null || true)"
+  if [[ -z "$all_desktops" ]]; then [[ "$(get_current_wallpaper)" == "$1" ]]; return $?; fi
+  IFS=',' read -rA desktop_paths <<< "$all_desktops"
+  for wallpaper_path in "${desktop_paths[@]}"; do
+    wallpaper_path="${wallpaper_path#"${wallpaper_path%%[![:space:]]*}"}"
+    wallpaper_path="${wallpaper_path%"${wallpaper_path##*[![:space:]]}"}"
+    [[ "$wallpaper_path" == "$1" ]] || return 1
+  done
+  return 0
+}
+catalogue_hash() { /usr/bin/shasum -a 256 "$1"; }
+catalogue_open() { /usr/bin/open "$1"; }
+catalogue_format_epoch() { /bin/date -r "$1" '+%Y-%m-%d %H:%M:%S %Z'; }
+catalogue_reload_scheduler() { reload_launch_agent_interval; }
+catalogue_lock() {
+  # zsh's advisory lock is released automatically if the process exits.
+  zmodload zsh/system
+  : >> "$WALLPAPER_DIR/.catalogue-lock"
+  if ! zsystem flock -t 30 -f CATALOGUE_LOCK_FD "$WALLPAPER_DIR/.catalogue-lock"; then
+    catalogue_error 'Another wallpaper operation is running. Try again shortly.'; return 1
+  fi
+}
+
+# Prevent the scheduler and terminal commands from changing the wallpaper or
+# deleting files at the same time. Read-only commands do not need the lock.
+case "${1:-run}" in
+  run|""|save|use|rotate|next|daily|disable)
+    if ! catalogue_is_help "${2:-}"; then catalogue_lock; fi ;;
+  catalogue)
+    if [[ "${2:-}" == remove ]] && ! catalogue_is_help "${3:-}"; then catalogue_lock; fi ;;
+  interval)
+    if [[ -n "${2:-}" && "${2:-}" != effective ]] && ! catalogue_is_help "$2"; then catalogue_lock; fi ;;
+esac
+
+case "${1:-run}" in
+  save|catalogue|use|rotate|next)
+    catalogue_dispatch "$@"
+    exit $? ;;
+  daily)
+    if catalogue_is_help "${2:-}"; then catalogue_usage; exit 0; fi
+    if [[ $# -ne 1 ]]; then catalogue_usage; exit 2; fi
+    OLD_EFFECTIVE="$(catalogue_effective_interval 2>/dev/null || true)"
+    CAT_MODE=daily CAT_ID=- CAT_PERIOD=daily CAT_ORDER=sequential CAT_EPOCH=0 CAT_DAY=-
+    catalogue_write_state
+    catalogue_refresh_scheduler "$OLD_EFFECTIVE"
+    echo 'Mode: Bing daily'
+    # Continue into the normal updater. A disabled scheduler stays disabled.
+    set -- run ;;
+esac
 
 case "${1:-run}" in
   enable)
@@ -515,6 +580,11 @@ case "${1:-run}" in
 
     rm -f "$SUCCESS_FILE"
     echo "Cleared last successful update marker so the new market can update immediately."
+    # Market changes do not switch away from saved wallpaper mode.
+    if catalogue_load && [[ "$CAT_MODE" != daily ]]; then
+      echo "The new market will be used when you return to Bing daily mode."
+      exit 0
+    fi
     echo "Requesting an updater run now."
 
     if launchctl print "gui/$(id -u)/$LAUNCHD_LABEL" >/dev/null 2>&1; then
@@ -533,8 +603,14 @@ case "${1:-run}" in
       exit 0
     fi
 
+    if [[ "${2:-}" == effective ]]; then
+      catalogue_effective_interval
+      exit 0
+    fi
+
     if [[ $# -lt 2 ]]; then
-      echo "Current interval: $(get_interval_seconds) seconds"
+      echo "Current interval: $(get_interval_seconds) seconds (daily/fixed)"
+      echo "Effective scheduler check: $(catalogue_effective_interval) seconds"
       echo
       echo "Change interval with:"
       echo "  bing-wallpaper interval 120"
@@ -586,6 +662,17 @@ case "${1:-run}" in
       exit 0
     fi
 
+    catalogue_load
+    SAVED_ID="$(catalogue_current_id || true)"
+    if [[ -n "$SAVED_ID" ]]; then
+      catalogue_show_info "$SAVED_ID"
+      exit $?
+    fi
+    if [[ "$CAT_MODE" != daily ]]; then
+      echo 'The selected saved wallpaper is not currently reported by the desktop.'
+      echo 'Run bing-wallpaper catalogue info ID for its saved metadata.'
+      exit 1
+    fi
     INFO_FILE="$(get_current_info_file)"
 
     if [[ -z "$INFO_FILE" && -f "$JSON_FILE" ]]; then
@@ -631,7 +718,9 @@ case "${1:-run}" in
       echo "Updates are allowed."
     fi
 
+    catalogue_report
     echo "Current market: $MARKET"
+    echo "Effective scheduler check: $(catalogue_effective_interval) seconds"
 
     if [[ -f "$SUCCESS_FILE" ]]; then
       echo "Last successful update: $(cat "$SUCCESS_FILE")"
@@ -651,7 +740,13 @@ case "${1:-run}" in
       echo "Current wallpaper: $CURRENT_WALLPAPER"
     fi
 
-    INFO_FILE="$(get_current_info_file)"
+    SAVED_ID="$(catalogue_current_id || true)"
+    INFO_FILE=""
+    if [[ -n "$SAVED_ID" ]]; then
+      [[ ! -f "$CATALOGUE_NOTES/$SAVED_ID.txt" ]] || INFO_FILE="$CATALOGUE_NOTES/$SAVED_ID.txt"
+    elif [[ "$CAT_MODE" == daily ]]; then
+      INFO_FILE="$(get_current_info_file)"
+    fi
     if [[ -n "$INFO_FILE" ]]; then
       echo "Info file: $INFO_FILE"
     fi
@@ -680,6 +775,12 @@ if [[ -f "$DISABLED_FILE" ]]; then
   echo "Run this to re-enable:"
   echo "  bing-wallpaper enable"
   exit 0
+fi
+
+catalogue_load
+if [[ "$CAT_MODE" != daily ]]; then
+  catalogue_run
+  exit $?
 fi
 
 TODAY="$(/bin/date +%F)"

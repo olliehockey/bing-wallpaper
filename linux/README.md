@@ -70,6 +70,56 @@ After installing:
 
     journalctl --user -u bing-wallpaper.service
 
+## Saved wallpaper catalogue
+
+The catalogue stores permanent copies of managed Bing images and their image
+information notes under `saved/` in the existing wallpaper directory. Saving
+the same image twice returns its existing ID. IDs are content hashes; use the
+short ID shown by `catalogue` (a longer unique prefix also works).
+
+| Command | Action |
+| --- | --- |
+| `bing-wallpaper save` | Save the currently displayed managed Bing image, without changing mode. |
+| `bing-wallpaper catalogue` | List saved image IDs and titles; `*` marks the managed selection. |
+| `bing-wallpaper catalogue open` | Open the saved image folder in the file manager. |
+| `bing-wallpaper catalogue open ID` | Open an image in the default viewer (`preview ID` also works). |
+| `bing-wallpaper catalogue info ID` | Show saved date, title, copyright and source if available. |
+| `bing-wallpaper catalogue path` | Print the absolute saved folder path. |
+| `bing-wallpaper catalogue remove ID` | Remove a saved copy and note. The selected/current image is protected. |
+| `bing-wallpaper use ID` | Set a saved image and keep it selected. |
+| `bing-wallpaper rotate daily` | Change saved image once per local calendar day. |
+| `bing-wallpaper rotate 15m` | Rotate every 15 minutes (positive whole minutes/hours, up to 365 days). |
+| `bing-wallpaper rotate 2h --shuffle` | Rotate every two hours, choosing a random image other than the current one when possible. |
+| `bing-wallpaper rotate shuffle` | Change to random selection without changing an existing rotation interval. |
+| `bing-wallpaper rotate sequential` | Switch to stable ID order without changing an existing rotation interval. |
+| `bing-wallpaper next` | Advance immediately in rotation mode and restart the timer. |
+| `bing-wallpaper daily` | Return to the daily Bing updater without deleting saved images. |
+| `bing-wallpaper status` | Report the managed mode, selection, rotation and effective check interval. |
+
+`rotate` without arguments starts daily sequential rotation. When entering
+rotation from a fixed selection, the selected image stays until the first
+rotation is due. Sequential rotation wraps at the end. Shuffle avoids an
+immediate repeat with two or more images, but is not a shuffle bag; other
+images may repeat before every image has been shown.
+
+Timed rotation checks once per minute through the existing scheduler, so
+changes happen on the first scheduler run after the interval expires. If the
+computer is asleep or off when a rotation is due, it advances once on the next
+available run rather than rapidly replaying missed images. Daily rotation
+advances on the next local calendar day. `interval` retains the normal daily
+check preference; `interval effective` prints the actual check in seconds.
+
+`disable` pauses automatic changes in all modes; `enable` resumes them.
+Manual `use`, `rotate` and `next` can still set an image while paused. `daily`
+selects daily mode but waits until updates are enabled if paused. Market changes
+are remembered and applied when returning to daily mode. `info` reads the
+metadata for the currently displayed saved wallpaper instead of today's Bing
+image. If original metadata was unavailable when saving, the note says so.
+
+The catalogue and mode survive reinstalling. Uninstalling preserves them unless
+you explicitly choose to delete all wallpapers. Older files in the saved
+folder with non-catalogue names are left untouched and not indexed automatically.
+
 ## Behaviour
 
 When enabled, the Linux version keeps Bing as the managed wallpaper.

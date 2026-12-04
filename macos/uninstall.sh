@@ -33,7 +33,8 @@ rm -f /tmp/bing-wallpaper.out.log /tmp/bing-wallpaper.err.log
 
 if [[ -d "$WALLPAPER_DIR" ]]; then
 	echo
-	read "REPLY?Also delete downloaded wallpapers in '$WALLPAPER_DIR'? [y/N] "
+	REPLY=""
+	read "REPLY?Also delete ALL wallpapers, including your saved catalogue, in '$WALLPAPER_DIR'? [y/N] " || REPLY=""
 	if [[ "$REPLY" == "y" || "$REPLY" == "Y" ]]; then
 		rm -rf "$WALLPAPER_DIR"
 		echo "==> Removed $WALLPAPER_DIR"
@@ -46,4 +47,4 @@ echo
 echo "==> Uninstalled."
 
 # Remove short convenience command.
-rm -f "$HOME/.local/bin/bing-wallpaper"
+rm -f "$HOME/.local/bin/bing-wallpaper" "$HOME/.local/bin/bing-wallpaper-catalogue.sh"

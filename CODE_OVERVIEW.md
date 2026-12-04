@@ -250,3 +250,21 @@ Invalid markets are rejected. Use:
     bing-wallpaper market list
 
 to see supported values.
+
+## Saved wallpaper catalogue (macOS and Linux)
+
+`common/catalogue.sh` is shared by the two shell implementations and installed
+beside the platform updater as `bing-wallpaper-catalogue.sh`. It keeps image
+files in `saved/`, notes in `saved/.info/` and a small atomic mode record in
+`.wallpaper-catalogue-v1`. A platform-specific advisory lock serialises automatic runs
+and catalogue mutations. The existing wallpaper setters and scheduler reload
+functions are reused; fixed/rotation runs bypass the daily download/cleanup
+path. Timed rotation temporarily uses a 60-second scheduler check. Windows
+is unchanged.
+
+Run the simulated native CLI integration tests on macOS or Linux with:
+
+    bash tests/test-catalogue.sh
+
+These tests select the native CLI and use temporary data and mocked desktop/network commands; they do not
+replace a real macOS or Linux desktop test.

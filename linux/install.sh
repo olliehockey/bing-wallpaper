@@ -55,7 +55,7 @@ if [[ "$(id -u)" -eq 0 ]]; then
 fi
 
 MISSING=()
-for dependency in curl python3 systemctl; do
+for dependency in curl python3 systemctl flock sha256sum; do
   if ! command -v "$dependency" >/dev/null 2>&1; then
     MISSING+=("$dependency")
   fi
@@ -95,18 +95,10 @@ fi
 
 echo "==> Copying script to $INSTALL_PATH"
 install -m 0755 "$SCRIPT_DIR/scripts/bing-wallpaper-linux" "$INSTALL_PATH"
+install -m 0644 "$SCRIPT_DIR/../common/catalogue.sh" "$INSTALL_DIR/bing-wallpaper-catalogue.sh"
 ln -sf "$INSTALL_PATH" "$SHORT_COMMAND_PATH"
 
-INTERVAL="600"
-if [[ -f "$INTERVAL_FILE" ]]; then
-  INTERVAL="$(tr -d '[:space:]' < "$INTERVAL_FILE")"
-  case "$INTERVAL" in
-    ''|*[!0-9]*) INTERVAL="600" ;;
-  esac
-  if (( INTERVAL < 60 )); then
-    INTERVAL="60"
-  fi
-fi
+INTERVAL="$("$INSTALL_PATH" interval effective)"
 
 echo "==> Writing systemd user units to $SYSTEMD_USER_DIR"
 sed -e "s|__INSTALL_PATH__|$INSTALL_PATH|" \
