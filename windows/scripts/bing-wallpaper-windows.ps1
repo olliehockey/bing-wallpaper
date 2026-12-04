@@ -365,10 +365,11 @@ function Set-CatalogueMode {
 }
 
 function Save-CatalogueWallpaper {
-    $ImageDate = ""
+    $BingImage = $null
     if (Test-Path -LiteralPath $JsonFile) {
-        $ImageDate = (Get-Content -LiteralPath $JsonFile -Raw | ConvertFrom-Json).images[0].enddate
+        $BingImage = (Get-Content -LiteralPath $JsonFile -Raw | ConvertFrom-Json).images[0]
     }
+    $ImageDate = $BingImage.enddate
     if ($ImageDate -notmatch '^[0-9]{8}$') {
         throw "No downloaded Bing wallpaper is available. Run bing-wallpaper daily first."
     }
@@ -383,25 +384,50 @@ function Save-CatalogueWallpaper {
 
     New-Item -ItemType Directory -Path $CatalogueDir -Force | Out-Null
     $TempImage = Join-Path $CatalogueDir ".save.$PID.jpg"
-    $TempTitle = Join-Path $CatalogueDir ".save.$PID.title"
+    $TempInfo = Join-Path $CatalogueDir ".save.$PID.info"
     try {
         Copy-Item -LiteralPath $SourceImage -Destination $TempImage
         $Digest = (Get-FileHash -LiteralPath $TempImage -Algorithm SHA256).Hash.Substring(0, 12).ToLowerInvariant()
         $Id = "$ImageDate-$Digest"
-        $InfoFile = Join-Path $WallpaperDir "bing-$ImageDate-info.txt"
-        if (Test-Path -LiteralPath $InfoFile) {
-            $TitleLine = Select-String -LiteralPath $InfoFile -Pattern '^Title:$' -Context 0,1 | Select-Object -First 1
-            $Title = if ($TitleLine) { $TitleLine.Context.PostContext | Select-Object -First 1 }
-            if ($Title -and $Title -ne "Unavailable") {
-                [IO.File]::WriteAllText($TempTitle, "$Title`n")
-                Move-CatalogueFile $TempTitle (Join-Path $CatalogueDir "$Id.title")
+        $SavedInfo = Join-Path $CatalogueDir "$Id.info"
+        if (-not (Test-Path -LiteralPath $SavedInfo -PathType Leaf)) {
+            $Title = $BingImage.title
+            $Copyright = $BingImage.copyright
+            $SourceUrl = $BingImage.copyrightlink
+            $ImageUrl = if ($SourceImage.EndsWith("-UHD.jpg")) {
+                if ($BingImage.urlbase) { "$($BingImage.urlbase)_UHD.jpg" }
             }
+            else {
+                $BingImage.url
+            }
+            if ($ImageUrl -like "/*") { $ImageUrl = "https://www.bing.com$ImageUrl" }
+            if ($SourceUrl -like "/*") { $SourceUrl = "https://www.bing.com$SourceUrl" }
+
+            $InfoFile = Join-Path $WallpaperDir "bing-$ImageDate-info.txt"
+            if (-not $Title -and (Test-Path -LiteralPath $InfoFile)) {
+                $TitleLine = Select-String -LiteralPath $InfoFile -Pattern '^Title:$' -Context 0,1 | Select-Object -First 1
+                if ($TitleLine) { $Title = $TitleLine.Context.PostContext | Select-Object -First 1 }
+            }
+            if (-not $Title) { $Title = Get-SavedWallpaperTitle $Id }
+            if (-not $Copyright) { $Copyright = "Unavailable" }
+            if (-not $SourceUrl) { $SourceUrl = "Unavailable" }
+            if (-not $ImageUrl) { $ImageUrl = "Unavailable" }
+
+            $InfoText = @"
+Title: $Title
+Bing date: $ImageDate
+Image URL: $ImageUrl
+Source page: $SourceUrl
+Copyright: $Copyright
+"@
+            [IO.File]::WriteAllText($TempInfo, "$InfoText`n")
+            Move-CatalogueFile $TempInfo $SavedInfo
         }
         Move-CatalogueFile $TempImage (Join-Path $CatalogueDir "$Id.jpg")
         Write-Host "Saved $Id to $CatalogueDir"
     }
     finally {
-        Remove-Item -LiteralPath $TempImage, $TempTitle -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $TempImage, $TempInfo -Force -ErrorAction SilentlyContinue
     }
 }
 
@@ -413,6 +439,21 @@ function Get-SavedWallpapers {
     }
 }
 
+function Get-SavedWallpaperTitle {
+    param([string]$Id)
+
+    $InfoFile = Join-Path $CatalogueDir "$Id.info"
+    if (Test-Path -LiteralPath $InfoFile -PathType Leaf) {
+        $FirstLine = [IO.File]::ReadLines($InfoFile) | Select-Object -First 1
+        return $FirstLine -replace '^Title: ', ''
+    }
+    $TitleFile = Join-Path $CatalogueDir "$Id.title"
+    if (Test-Path -LiteralPath $TitleFile -PathType Leaf) {
+        return [IO.File]::ReadAllText($TitleFile).Trim()
+    }
+    return "Unavailable"
+}
+
 function Show-Catalogue {
     Show-CatalogueMode
     $Images = @(Get-SavedWallpapers)
@@ -420,8 +461,7 @@ function Show-Catalogue {
         Write-Host "No saved wallpapers. Run bing-wallpaper save to add one."
     }
     foreach ($Image in $Images) {
-        $TitleFile = Join-Path $CatalogueDir "$($Image.BaseName).title"
-        $Title = if (Test-Path -LiteralPath $TitleFile) { [IO.File]::ReadAllText($TitleFile).Trim() }
+        $Title = Get-SavedWallpaperTitle $Image.BaseName
         Write-Output "$($Image.BaseName)`t$Title"
     }
 }
@@ -459,6 +499,20 @@ function Invoke-CatalogueCommand {
             Invoke-Item -LiteralPath $CatalogueDir
         }
         "open/1" { Invoke-Item -LiteralPath (Get-SavedWallpaperPath $Remaining[0]) }
+        "info/1" {
+            $Id = $Remaining[0]
+            $Image = Get-SavedWallpaperPath $Id
+            $InfoFile = Join-Path $CatalogueDir "$Id.info"
+            if (Test-Path -LiteralPath $InfoFile -PathType Leaf) {
+                Get-Content -LiteralPath $InfoFile -Encoding UTF8
+            }
+            else {
+                Write-Output "Title: $(Get-SavedWallpaperTitle $Id)"
+                Write-Output "Bing date: $($Id.Split('-')[0])"
+                Write-Output "Bing metadata: unavailable for this entry"
+            }
+            Write-Output "Image file: $Image"
+        }
         "remove/1" {
             $Id = $Remaining[0]
             $Image = Get-SavedWallpaperPath $Id
@@ -467,14 +521,16 @@ function Invoke-CatalogueCommand {
                 throw "This wallpaper is selected. Run bing-wallpaper use with another ID, or run bing-wallpaper daily before removing it."
             }
             Remove-Item -LiteralPath $Image
-            $TitleFile = Join-Path $CatalogueDir "$Id.title"
-            if (Test-Path -LiteralPath $TitleFile -PathType Leaf) {
-                Remove-Item -LiteralPath $TitleFile
+            foreach ($Extension in @("title", "info")) {
+                $Sidecar = Join-Path $CatalogueDir "$Id.$Extension"
+                if (Test-Path -LiteralPath $Sidecar -PathType Leaf) {
+                    Remove-Item -LiteralPath $Sidecar
+                }
             }
             Write-Host "Removed $Id"
         }
         default {
-            Write-Host "Usage: bing-wallpaper catalogue [list | path | open [ID] | remove ID]"
+            Write-Host "Usage: bing-wallpaper catalogue [list | info ID | path | open [ID] | remove ID]"
             exit 2
         }
     }
@@ -586,8 +642,8 @@ function Show-Usage {
     Write-Host "  bing-wallpaper save"
     Write-Host "      Keep a permanent copy of the latest downloaded Bing wallpaper."
     Write-Host ""
-    Write-Host "  bing-wallpaper catalogue [list | path | open [ID] | remove ID]"
-    Write-Host "      List saved wallpapers, print or open the folder, preview an image, or remove it."
+    Write-Host "  bing-wallpaper catalogue [list | info ID | path | open [ID] | remove ID]"
+    Write-Host "      List saved wallpapers, show their details, preview or remove an image, or find the folder."
     Write-Host ""
     Write-Host "  bing-wallpaper use ID"
     Write-Host "      Set and keep a saved wallpaper."

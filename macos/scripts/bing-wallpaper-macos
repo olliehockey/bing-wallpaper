@@ -312,8 +312,18 @@ valid_saved_id() {
 }
 
 save_wallpaper() (
-  local image_date source_image tmp digest image_id info_file title
-  image_date="$(/usr/bin/plutil -extract images.0.enddate raw -o - "$JSON_FILE" 2>/dev/null || true)"
+  local image_date source_image tmp digest image_id info_file
+  local title copyright source_url image_url
+  if [[ ! -f "$JSON_FILE" ]]; then
+    echo "No downloaded Bing wallpaper is available. Run bing-wallpaper daily first." >&2
+    return 1
+  fi
+
+  mkdir -p "$CATALOGUE_DIR" || return 1
+  tmp="$(mktemp -d "$CATALOGUE_DIR/.save.XXXXXX")" || return 1
+  trap 'rm -rf -- "$tmp"' EXIT
+  cp -- "$JSON_FILE" "$tmp/latest.json" || return 1
+  image_date="$(/usr/bin/plutil -extract images.0.enddate raw -o - "$tmp/latest.json" 2>/dev/null || true)"
   if [[ ! "$image_date" =~ ^[0-9]{8}$ ]]; then
     echo "No downloaded Bing wallpaper is available. Run bing-wallpaper daily first." >&2
     return 1
@@ -325,24 +335,52 @@ save_wallpaper() (
     return 1
   fi
 
-  mkdir -p "$CATALOGUE_DIR" || return 1
-  tmp="$(mktemp -d "$CATALOGUE_DIR/.save.XXXXXX")" || return 1
-  trap 'rm -rf -- "$tmp"' EXIT
   cp -- "$source_image" "$tmp/image.jpg" || return 1
   digest="$(/usr/bin/shasum -a 256 < "$tmp/image.jpg")" || return 1
   digest="${digest%% *}"
   image_id="$image_date-${digest:0:12}"
-  info_file="$WALLPAPER_DIR/bing-$image_date-info.txt"
-  if [[ -f "$info_file" ]]; then
-    title="$(awk '/^Title:$/ { if (getline) print; exit }' "$info_file")"
-    if [[ -n "$title" && "$title" != Unavailable ]]; then
-      printf '%s\n' "$title" > "$tmp/title" || return 1
-      mv -f -- "$tmp/title" "$CATALOGUE_DIR/$image_id.title" || return 1
+  if [[ ! -f "$CATALOGUE_DIR/$image_id.info" ]]; then
+    title="$(/usr/bin/plutil -extract images.0.title raw -o - "$tmp/latest.json" 2>/dev/null || true)"
+    copyright="$(/usr/bin/plutil -extract images.0.copyright raw -o - "$tmp/latest.json" 2>/dev/null || true)"
+    source_url="$(/usr/bin/plutil -extract images.0.copyrightlink raw -o - "$tmp/latest.json" 2>/dev/null || true)"
+    if [[ "$source_image" == *-UHD.jpg ]]; then
+      image_url="$(/usr/bin/plutil -extract images.0.urlbase raw -o - "$tmp/latest.json" 2>/dev/null || true)"
+      if [[ -n "$image_url" ]]; then image_url="${image_url}_UHD.jpg"; fi
+    else
+      image_url="$(/usr/bin/plutil -extract images.0.url raw -o - "$tmp/latest.json" 2>/dev/null || true)"
     fi
+    if [[ "$image_url" == /* ]]; then image_url="https://www.bing.com$image_url"; fi
+    if [[ "$source_url" == /* ]]; then source_url="https://www.bing.com$source_url"; fi
+
+    info_file="$WALLPAPER_DIR/bing-$image_date-info.txt"
+    if [[ -z "$title" && -f "$info_file" ]]; then
+      title="$(awk '/^Title:$/ { if (getline) print; exit }' "$info_file")"
+    fi
+    if [[ -z "$title" && -f "$CATALOGUE_DIR/$image_id.title" ]]; then
+      title="$(cat "$CATALOGUE_DIR/$image_id.title")" || return 1
+    fi
+    cat > "$tmp/info" <<INFO || return 1
+Title: ${title:-Unavailable}
+Bing date: $image_date
+Image URL: ${image_url:-Unavailable}
+Source page: ${source_url:-Unavailable}
+Copyright: ${copyright:-Unavailable}
+INFO
+    mv -f -- "$tmp/info" "$CATALOGUE_DIR/$image_id.info" || return 1
   fi
   mv -f -- "$tmp/image.jpg" "$CATALOGUE_DIR/$image_id.jpg" || return 1
   echo "Saved $image_id to $CATALOGUE_DIR"
 )
+
+saved_wallpaper_title() {
+  if [[ -f "$CATALOGUE_DIR/$1.info" ]]; then
+    sed -n '1s/^Title: //p' "$CATALOGUE_DIR/$1.info"
+  elif [[ -f "$CATALOGUE_DIR/$1.title" ]]; then
+    cat "$CATALOGUE_DIR/$1.title"
+  else
+    echo "Unavailable"
+  fi
+}
 
 list_catalogue() {
   local image image_id title found=0
@@ -351,7 +389,7 @@ list_catalogue() {
     [[ -f "$image" ]] || continue
     image_id="$(saved_id "$image")"
     valid_saved_id "$image_id" || continue
-    title="$(cat "$CATALOGUE_DIR/$image_id.title" 2>/dev/null || true)"
+    title="$(saved_wallpaper_title "$image_id")"
     printf '%s\t%s\n' "$image_id" "$title"
     found=1
   done
@@ -408,6 +446,15 @@ catalogue_command() {
       image="$(saved_wallpaper_path "$2")" || return 1
       open "$image"
       ;;
+    info:2)
+      image="$(saved_wallpaper_path "$2")" || return 1
+      if [[ -f "$CATALOGUE_DIR/$2.info" ]]; then
+        cat "$CATALOGUE_DIR/$2.info"
+      else
+        printf 'Title: %s\nBing date: %s\nBing metadata: unavailable for this entry\n' "$(saved_wallpaper_title "$2")" "${2%%-*}"
+      fi
+      printf 'Image file: %s\n' "$image"
+      ;;
     remove:2)
       image="$(saved_wallpaper_path "$2")" || return 1
       read -r _ selected _ <<< "$(get_catalogue_mode)"
@@ -416,11 +463,11 @@ catalogue_command() {
         return 1
       fi
       rm -- "$image"
-      rm -f -- "$CATALOGUE_DIR/$2.title"
+      rm -f -- "$CATALOGUE_DIR/$2.title" "$CATALOGUE_DIR/$2.info"
       echo "Removed $2"
       ;;
     *)
-      echo "Usage: bing-wallpaper catalogue [list | path | open [ID] | remove ID]" >&2
+      echo "Usage: bing-wallpaper catalogue [list | info ID | path | open [ID] | remove ID]" >&2
       return 2
       ;;
   esac
@@ -532,8 +579,8 @@ Commands:
   bing-wallpaper save
       Keep a permanent copy of the latest downloaded Bing wallpaper.
 
-  bing-wallpaper catalogue [list | path | open [ID] | remove ID]
-      List saved wallpapers, print or open the folder, preview an image, or remove it.
+  bing-wallpaper catalogue [list | info ID | path | open [ID] | remove ID]
+      List saved wallpapers, show their details, preview or remove an image, or find the folder.
 
   bing-wallpaper use ID
       Set and keep a saved wallpaper.

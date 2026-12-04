@@ -109,6 +109,7 @@ Run these commands from the terminal on macOS, Linux, or Windows.
 | --- | --- |
 | `bing-wallpaper save` | Copies the latest downloaded Bing image into your catalogue. |
 | `bing-wallpaper catalogue` | Lists saved images by ID, with titles when available, and shows the active mode. |
+| `bing-wallpaper catalogue info ID` | Shows the Bing date, title, download URL, source page, and attribution saved with the image. |
 | `bing-wallpaper catalogue path` | Prints the folder path. |
 | `bing-wallpaper catalogue open` | Opens the folder in your file manager so you can browse thumbnails. |
 | `bing-wallpaper catalogue open ID` | Previews one saved image in your default image viewer. |
@@ -121,14 +122,18 @@ Run these commands from the terminal on macOS, Linux, or Windows.
 | `bing-wallpaper daily` | Switches back to Bing's daily wallpaper. |
 
 Run `bing-wallpaper` once before your first save if you haven't downloaded an
-image yet. Copy an ID from the catalogue to preview, use, or remove that image.
+image yet. Copy an ID from the catalogue to see its details, preview it, set
+it, or remove it.
 To delete the selected image, first use another saved image or switch to
 Bing's daily wallpaper.
 
 Saved images are kept in the `Saved` folder inside the updater's picture
 directory. They survive daily image cleanup, and saving the same image again
-reuses its ID. On macOS and Linux, choose to keep downloaded wallpapers if
-the uninstaller asks whether to delete the picture directory.
+reuses its ID. Details are saved locally alongside the image and can be read
+offline. Older entries show their saved title and date. If the image is still
+the latest cached Bing wallpaper, running `save` again adds its available
+Bing details. On macOS and Linux, choose to keep downloaded wallpapers if the
+uninstaller asks whether to delete the picture directory.
 
 Rotation follows catalogue order, starting with the currently selected image
 or the first saved image. Timed rotation accepts whole minutes or hours and
