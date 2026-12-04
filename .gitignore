@@ -1,0 +1,4 @@
+/bin/bing-wallpaper-*
+/bin/uninstall.sh
+/bin/uninstall.ps1
+/logs/bing-wallpaper.*.log

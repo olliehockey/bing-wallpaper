@@ -1,11 +1,13 @@
 $ErrorActionPreference = "Stop"
 
 $TaskName = "Bing Wallpaper"
-$InstallDir = Join-Path $env:LOCALAPPDATA "Programs\bing-wallpaper"
+$InstallDir = Join-Path $env:USERPROFILE ".bing-wallpaper\bin"
+$CommandDir = Join-Path $env:LOCALAPPDATA "Programs\bing-wallpaper"
 $RepoDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $SourceScript = Join-Path $RepoDir "scripts\bing-wallpaper-windows.ps1"
 $InstalledScript = Join-Path $InstallDir "bing-wallpaper-windows.ps1"
-$InstalledCommand = Join-Path $InstallDir "bing-wallpaper.cmd"
+$InstalledUninstaller = Join-Path $InstallDir "uninstall.ps1"
+$InstalledCommand = Join-Path $CommandDir "bing-wallpaper.cmd"
 
 if (-not (Test-Path -LiteralPath $SourceScript)) {
     throw "Could not find source script: $SourceScript"
@@ -13,18 +15,19 @@ if (-not (Test-Path -LiteralPath $SourceScript)) {
 
 Write-Host "==> Installing Bing Wallpaper for Windows"
 
-New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
+New-Item -ItemType Directory -Path $InstallDir, $CommandDir -Force | Out-Null
 
 Write-Host "==> Copying script to $InstalledScript"
 Copy-Item -LiteralPath $SourceScript -Destination $InstalledScript -Force
+Copy-Item -LiteralPath (Join-Path $RepoDir "uninstall.ps1") -Destination $InstalledUninstaller -Force
 
 # Files downloaded from the internet (e.g. a GitHub ZIP) are marked as
 # blocked, which stops them running under the default execution policy.
-Unblock-File -LiteralPath $InstalledScript -ErrorAction SilentlyContinue
+Unblock-File -LiteralPath $InstalledScript, $InstalledUninstaller -ErrorAction SilentlyContinue
 
 $CmdContent = @'
 @echo off
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%LOCALAPPDATA%\Programs\bing-wallpaper\bing-wallpaper-windows.ps1" %*
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%USERPROFILE%\.bing-wallpaper\bin\bing-wallpaper-windows.ps1" %* & exit /b
 '@
 
 Set-Content -LiteralPath $InstalledCommand -Value $CmdContent -Encoding ASCII
@@ -38,19 +41,19 @@ $PathParts = $UserPath -split ";" | Where-Object { $_ -ne "" }
 $AlreadyOnPath = $false
 
 foreach ($Part in $PathParts) {
-    if ($Part.TrimEnd("\") -ieq $InstallDir.TrimEnd("\")) {
+    if ($Part.TrimEnd("\") -ieq $CommandDir.TrimEnd("\")) {
         $AlreadyOnPath = $true
     }
 }
 
 if (-not $AlreadyOnPath) {
-    Write-Host "==> Adding $InstallDir to your user PATH"
-    $NewPath = if ($UserPath.Trim()) { "$UserPath;$InstallDir" } else { $InstallDir }
+    Write-Host "==> Adding $CommandDir to your user PATH"
+    $NewPath = if ($UserPath.Trim()) { "$UserPath;$CommandDir" } else { $CommandDir }
     [Environment]::SetEnvironmentVariable("Path", $NewPath, "User")
-    $env:Path = "$env:Path;$InstallDir"
+    $env:Path = "$env:Path;$CommandDir"
 }
 else {
-    Write-Host "==> PATH already contains $InstallDir"
+    Write-Host "==> PATH already contains $CommandDir"
 }
 
 
@@ -81,6 +84,11 @@ Register-ScheduledTask `
     -Description "Downloads Bing's daily wallpaper and keeps it as the Windows desktop wallpaper while enabled." `
     -Force | Out-Null
 
+$LegacyScript = Join-Path $CommandDir "bing-wallpaper-windows.ps1"
+if (Test-Path -LiteralPath $LegacyScript -PathType Leaf) {
+    Remove-Item -LiteralPath $LegacyScript -Force
+}
+
 Write-Host "==> Running once now so you see a result immediately"
 try {
     & $InstalledScript
@@ -106,6 +114,4 @@ Write-Host "      bing-wallpaper status"
 Write-Host "      bing-wallpaper disable"
 Write-Host "      bing-wallpaper enable"
 Write-Host ""
-Write-Host "    To uninstall, run:"
-Write-Host "      cd windows"
-Write-Host "      powershell -ExecutionPolicy Bypass -File .\uninstall.ps1"
+Write-Host "    To uninstall, run: bing-wallpaper uninstall"

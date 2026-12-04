@@ -20,22 +20,21 @@ The Windows version has been syntax-checked with PowerShell, but still needs end
 
 ## Download the source
 
-Clone the repository into `.bing-wallpaper` in your home directory. Run this
-command in your terminal or in PowerShell:
+Clone the source into `~/.bing-wallpaper/source` from your terminal or PowerShell.
+The installer puts its own scripts in `~/.bing-wallpaper/bin`.
 
 ```sh
-git clone https://github.com/olliehockey/bing-wallpaper.git "$HOME/.bing-wallpaper"
+git clone https://github.com/olliehockey/bing-wallpaper.git "$HOME/.bing-wallpaper/source"
 ```
 
 The commands below use that location. If you already have a copy of the
 repository, use its existing path. GitHub names the folder in its
 **Code → Download ZIP** archive after the repository and selected branch or tag.
-You can rename that folder to `.bing-wallpaper` and move it to your home
-directory before installing.
+Open the extracted folder and run the installer for your platform.
 
 ## macOS install
 
-    cd "$HOME/.bing-wallpaper/macos"
+    cd "$HOME/.bing-wallpaper/source/macos"
     ./install.sh
 
 The macOS installer creates:
@@ -50,7 +49,7 @@ It also installs a LaunchAgent:
 
 Run the installer as your normal user:
 
-    cd "$HOME/.bing-wallpaper/linux"
+    cd "$HOME/.bing-wallpaper/source/linux"
     ./install.sh
 
 The Linux installer creates:
@@ -68,7 +67,7 @@ See `linux/README.md` for supported desktops and details.
 
 From PowerShell:
 
-    Set-Location "$HOME/.bing-wallpaper/windows"
+    Set-Location "$HOME/.bing-wallpaper/source/windows"
     powershell -ExecutionPolicy Bypass -File .\install.ps1
 
 `-ExecutionPolicy Bypass` is needed because Windows blocks unsigned scripts by default.
@@ -90,6 +89,15 @@ After installation, all platforms support:
     bing-wallpaper market
     bing-wallpaper disable
     bing-wallpaper enable
+
+## Uninstall
+
+From any directory, run:
+
+    bing-wallpaper uninstall
+
+This removes the installed command, updater, and schedule. Your source files,
+downloaded wallpapers, and saved catalogue stay in place.
 
 ## Saved wallpaper catalogue
 
@@ -243,6 +251,7 @@ Show saved wallpaper and rotation help:
     bing-wallpaper save --help
     bing-wallpaper use --help
     bing-wallpaper daily --help
+    bing-wallpaper uninstall --help
 
 Show enable/disable help:
 

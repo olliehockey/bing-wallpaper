@@ -37,7 +37,9 @@ $MinimumIntervalSeconds = 60
 $ProjectRepo = "https://github.com/olliehockey/bing-wallpaper"
 $TaskName = "Bing Wallpaper"
 
-New-Item -ItemType Directory -Path $WallpaperDir -Force | Out-Null
+if ($Command -ne "uninstall") {
+    New-Item -ItemType Directory -Path $WallpaperDir -Force | Out-Null
+}
 
 if (Test-Path -LiteralPath $MarketFile) {
     $Market = (Get-Content -LiteralPath $MarketFile -Raw).Trim()
@@ -669,6 +671,10 @@ elapses. Run bing-wallpaper daily to return to Bing's daily wallpaper.
             Write-Host "Usage: bing-wallpaper daily"
             Write-Host "Switch from saved wallpapers back to Bing's daily wallpaper."
         }
+        "uninstall" {
+            Write-Host "Usage: bing-wallpaper uninstall"
+            Write-Host "Remove the installed command and its scheduler. Downloaded and saved wallpapers are kept."
+        }
         "run" {
             Write-Host "Usage: bing-wallpaper [run]"
             Write-Host "Run the updater once using the current wallpaper mode."
@@ -737,6 +743,9 @@ function Show-Usage {
     Write-Host ""
     Write-Host "  bing-wallpaper enable"
     Write-Host "      Re-enable updates and request an immediate updater run."
+    Write-Host ""
+    Write-Host "  bing-wallpaper uninstall"
+    Write-Host "      Remove the installed command and scheduler and keep your wallpapers."
     Write-Host ""
     Write-Host "Run bing-wallpaper COMMAND --help for command details."
 }
@@ -881,7 +890,7 @@ if ($RemainingArguments.Count -eq 1 -and $HelpArguments -contains $RemainingArgu
     }
 }
 $Command = $Command.ToLowerInvariant()
-if ($Command -in @("catalogue", "save", "use", "rotate", "daily", "run")) {
+if ($Command -in @("catalogue", "save", "use", "rotate", "daily", "uninstall", "run")) {
     if (($HelpArguments -contains $Argument) -or
         ($Command -eq "catalogue" -and $RemainingArguments.Count -eq 1 -and
          $HelpArguments -contains $RemainingArguments[0])) {
@@ -899,6 +908,19 @@ if ($Command -in @("save", "use", "rotate", "daily")) {
 }
 
 switch ($Command) {
+    "uninstall" {
+        if ($Argument -or $RemainingArguments.Count -gt 0) {
+            Show-WallpaperUsage "uninstall"
+            exit 2
+        }
+        $Uninstaller = Join-Path $env:USERPROFILE ".bing-wallpaper\bin\uninstall.ps1"
+        if (-not (Test-Path -LiteralPath $Uninstaller -PathType Leaf)) {
+            throw "Uninstaller missing. Run windows/uninstall.ps1 from the source folder."
+        }
+        & $Uninstaller
+        exit 0
+    }
+
     "save" {
         Save-CatalogueWallpaper
         exit 0

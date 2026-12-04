@@ -13,7 +13,8 @@ The installer creates the user-facing command:
 
     ~/.local/bin/bing-wallpaper
 
-Automatic runs are handled by launchd.
+The installed scripts are in `~/.bing-wallpaper/bin` and logs are in
+`~/.bing-wallpaper/logs`. Automatic runs are handled by launchd.
 
 ## Commands
 
@@ -40,10 +41,10 @@ If updates are disabled, scheduled runs exit immediately and leave the wallpaper
 
 ## Uninstall
 
-From the repository root:
+    bing-wallpaper uninstall
 
-    cd macos
-    ./uninstall.sh
+This removes the installed scripts and schedule. Downloaded images and saved
+wallpapers remain in Pictures.
 
 ## Image information note
 

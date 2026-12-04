@@ -74,7 +74,8 @@ The macOS updater is:
 
 It is written as a zsh script.
 
-The macOS installer creates the user-facing command:
+The macOS installer stores the updater and uninstaller in
+`~/.bing-wallpaper/bin` and creates the user-facing command:
 
     ~/.local/bin/bing-wallpaper
 
@@ -98,7 +99,7 @@ It is written as a bash script and needs only `curl`, `python3` (for JSON and UR
 
 The Linux installer copies it to:
 
-    ~/.local/bin/bing-wallpaper-linux
+    ~/.bing-wallpaper/bin/bing-wallpaper-linux
 
 and creates the user-facing command:
 
@@ -132,13 +133,13 @@ The Windows updater is:
 
 It is written in PowerShell.
 
-The Windows installer copies it to:
+The Windows installer stores the updater and uninstaller in:
+
+    %USERPROFILE%\.bing-wallpaper\bin
+
+It puts `bing-wallpaper.cmd` in:
 
     %LOCALAPPDATA%\Programs\bing-wallpaper
-
-It also creates a command launcher:
-
-    bing-wallpaper.cmd
 
 Automatic runs are handled by Windows Task Scheduler with a task called:
 

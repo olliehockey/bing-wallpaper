@@ -32,9 +32,9 @@
 	<integer>600</integer>
 
 	<key>StandardOutPath</key>
-	<string>/tmp/bing-wallpaper.out.log</string>
+	<string>__LOG_DIR__/bing-wallpaper.out.log</string>
 
 	<key>StandardErrorPath</key>
-	<string>/tmp/bing-wallpaper.err.log</string>
+	<string>__LOG_DIR__/bing-wallpaper.err.log</string>
 </dict>
 </plist>

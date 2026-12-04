@@ -30,6 +30,26 @@ set -euo pipefail
 # the timer simply tries again later.
 EXIT_NO_SESSION=75
 
+if [[ "${1:-}" == uninstall ]]; then
+  case "${2:-}" in
+    -h|-help|--help|help)
+      echo "Usage: bing-wallpaper uninstall"
+      echo "Remove the installed command and its scheduler. Downloaded and saved wallpapers are kept."
+      exit 0
+      ;;
+  esac
+  if [[ $# -ne 1 ]]; then
+    echo "Usage: bing-wallpaper uninstall" >&2
+    exit 2
+  fi
+  UNINSTALL_PATH="$HOME/.bing-wallpaper/bin/uninstall.sh"
+  if [[ ! -x "$UNINSTALL_PATH" ]]; then
+    echo "Uninstaller missing. Run linux/uninstall.sh from the source folder." >&2
+    exit 1
+  fi
+  exec "$UNINSTALL_PATH" --keep-wallpapers
+fi
+
 DEFAULT_MARKET="${BING_MARKET:-en-GB}"
 
 get_pictures_dir() {
@@ -998,6 +1018,9 @@ Commands:
 
   bing-wallpaper enable
       Re-enable updates and request an immediate updater run.
+
+  bing-wallpaper uninstall
+      Remove the installed command and scheduler and keep your wallpapers.
 
 Run bing-wallpaper COMMAND --help for command details.
 

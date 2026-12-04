@@ -2,7 +2,7 @@
 #
 # install.sh — installs bing-wallpaper for the current Linux user.
 #
-#   * Copies the script to ~/.local/bin/bing-wallpaper-linux
+#   * Installs the updater and uninstaller under ~/.bing-wallpaper/bin
 #   * Creates the short command ~/.local/bin/bing-wallpaper
 #   * Installs a systemd user service + timer that run it at login, just
 #     after midnight, and every 10 minutes (it no-ops once it has already
@@ -19,9 +19,10 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-INSTALL_DIR="$HOME/.local/bin"
+INSTALL_DIR="$HOME/.bing-wallpaper/bin"
 INSTALL_PATH="$INSTALL_DIR/bing-wallpaper-linux"
-SHORT_COMMAND_PATH="$INSTALL_DIR/bing-wallpaper"
+COMMAND_DIR="$HOME/.local/bin"
+SHORT_COMMAND_PATH="$COMMAND_DIR/bing-wallpaper"
 SYSTEMD_USER_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 SERVICE_NAME="bing-wallpaper.service"
 TIMER_NAME="bing-wallpaper.timer"
@@ -81,7 +82,7 @@ if [[ -d "$LEGACY_WALLPAPER_DIR" && ! -e "$WALLPAPER_DIR" ]]; then
   rm -f "$WALLPAPER_DIR/.session" "$WALLPAPER_DIR"/bing-*-info.txt
 fi
 
-mkdir -p "$INSTALL_DIR" "$SYSTEMD_USER_DIR" "$WALLPAPER_DIR"
+mkdir -p "$INSTALL_DIR" "$COMMAND_DIR" "$SYSTEMD_USER_DIR" "$WALLPAPER_DIR"
 
 if [[ -n "${BING_MARKET:-}" ]]; then
   echo "    Market: $BING_MARKET"
@@ -94,7 +95,8 @@ fi
 
 echo "==> Copying script to $INSTALL_PATH"
 install -m 0755 "$SCRIPT_DIR/scripts/bing-wallpaper-linux" "$INSTALL_PATH"
-ln -sf "$INSTALL_PATH" "$SHORT_COMMAND_PATH"
+install -m 0755 "$SCRIPT_DIR/uninstall.sh" "$INSTALL_DIR/uninstall.sh"
+ln -sfn "$INSTALL_PATH" "$SHORT_COMMAND_PATH"
 
 INTERVAL="$("$INSTALL_PATH" interval effective | tail -n 1)"
 
@@ -107,7 +109,9 @@ sed -e "s|__INTERVAL__|$INTERVAL|" \
 echo "==> Enabling the timer"
 systemctl --user daemon-reload
 systemctl --user enable "$SERVICE_NAME" >/dev/null 2>&1 || true
-systemctl --user enable --now "$TIMER_NAME"
+systemctl --user enable "$TIMER_NAME"
+systemctl --user restart "$TIMER_NAME"
+rm -f -- "$COMMAND_DIR/bing-wallpaper-linux"
 
 echo "==> Running once now so you see a result immediately..."
 "$INSTALL_PATH" run || {
@@ -129,13 +133,13 @@ echo "    Logs:                       bing-wallpaper logs"
 echo
 
 case ":$PATH:" in
-  *":$INSTALL_DIR:"*) ;;
+  *":$COMMAND_DIR:"*) ;;
   *)
-    echo "    Note: $INSTALL_DIR is not on your PATH in this terminal."
+    echo "    Note: $COMMAND_DIR is not on your PATH in this terminal."
     echo "    Open a new terminal, or add this to ~/.bashrc:"
     echo "      export PATH=\"\$HOME/.local/bin:\$PATH\""
     echo
     ;;
 esac
 
-echo "    To uninstall, run: ./uninstall.sh"
+echo "    To uninstall, run: bing-wallpaper uninstall"

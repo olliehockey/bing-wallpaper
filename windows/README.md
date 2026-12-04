@@ -20,7 +20,11 @@ Windows blocks unsigned scripts by default, so plain `.\install.ps1` usually fai
 
 No administrator rights are needed.
 
-The installer copies the updater to:
+The installer copies its scripts to:
+
+    %USERPROFILE%\.bing-wallpaper\bin
+
+The command launcher is in:
 
     %LOCALAPPDATA%\Programs\bing-wallpaper
 
@@ -53,14 +57,10 @@ If updates are disabled, scheduled runs exit immediately and leave the wallpaper
 
 ## Uninstall
 
-From the repository root:
+    bing-wallpaper uninstall
 
-    cd windows
-    powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
-
-The uninstaller removes the scheduled task and installed command files.
-
-Downloaded wallpaper images are left in the user's Pictures folder.
+This removes the installed scripts and schedule. Downloaded images and saved
+wallpapers remain in Pictures.
 
 ## Image information note
 

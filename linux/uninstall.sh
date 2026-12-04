@@ -9,6 +9,13 @@
 #
 set -euo pipefail
 
+if [[ $# -gt 1 || ( $# -eq 1 && "${1:-}" != --keep-wallpapers ) ]]; then
+  echo "Usage: uninstall.sh [--keep-wallpapers]" >&2
+  exit 2
+fi
+
+APP_DIR="$HOME/.bing-wallpaper"
+INSTALL_DIR="$APP_DIR/bin"
 INSTALL_PATH="$HOME/.local/bin/bing-wallpaper-linux"
 SHORT_COMMAND_PATH="$HOME/.local/bin/bing-wallpaper"
 SYSTEMD_USER_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
@@ -43,20 +50,24 @@ done
 systemctl --user daemon-reload >/dev/null 2>&1 || true
 systemctl --user reset-failed "$SERVICE_NAME" "$TIMER_NAME" >/dev/null 2>&1 || true
 
-for path in "$INSTALL_PATH" "$SHORT_COMMAND_PATH"; do
+for path in "$INSTALL_PATH" "$SHORT_COMMAND_PATH" "$INSTALL_DIR/bing-wallpaper-linux" "$INSTALL_DIR/uninstall.sh"; do
   if [[ -e "$path" || -L "$path" ]]; then
     echo "==> Removing $path"
     rm -f "$path"
   fi
 done
 
+rmdir -- "$INSTALL_DIR" "$APP_DIR" 2>/dev/null || true
+
 if [[ ! -d "$WALLPAPER_DIR" && -d "$(get_pictures_dir)/Bing Wallpaper" ]]; then
   WALLPAPER_DIR="$(get_pictures_dir)/Bing Wallpaper"
 fi
 
 if [[ -d "$WALLPAPER_DIR" ]]; then
-  echo
-  read -r -p "Also delete downloaded wallpapers in '$WALLPAPER_DIR'? [y/N] " REPLY || REPLY=""
+  REPLY=""
+  if [[ $# -eq 0 && -t 0 ]]; then
+    read -r -p "Also delete downloaded wallpapers in '$WALLPAPER_DIR'? [y/N] " REPLY || REPLY=""
+  fi
   if [[ "$REPLY" == "y" || "$REPLY" == "Y" ]]; then
     rm -rf "$WALLPAPER_DIR"
     echo "==> Removed $WALLPAPER_DIR"

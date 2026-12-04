@@ -7,7 +7,7 @@ After=graphical-session.target
 
 [Service]
 Type=oneshot
-ExecStart=__INSTALL_PATH__ run
+ExecStart="__INSTALL_PATH__" run
 # 75 means "no desktop session yet"; the timer retries later, so don't mark
 # the unit as failed for it.
 SuccessExitStatus=75
