@@ -246,6 +246,14 @@ Show image info help:
 
     bing-wallpaper info --help
 
+Show saved wallpaper and rotation help:
+
+    bing-wallpaper catalogue --help
+    bing-wallpaper rotate --help
+    bing-wallpaper save --help
+    bing-wallpaper use --help
+    bing-wallpaper daily --help
+
 Show enable/disable help:
 
     bing-wallpaper enable --help

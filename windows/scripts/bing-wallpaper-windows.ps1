@@ -530,7 +530,7 @@ function Invoke-CatalogueCommand {
             Write-Host "Removed $Id"
         }
         default {
-            Write-Host "Usage: bing-wallpaper catalogue [list | info ID | path | open [ID] | remove ID]"
+            Show-WallpaperUsage "catalogue"
             exit 2
         }
     }
@@ -609,7 +609,7 @@ function Start-CatalogueRotation {
     param([string]$Requested)
 
     if ($Requested -and $Requested -cne "daily" -and -not (Get-RotationSeconds $Requested)) {
-        Write-Host "Usage: bing-wallpaper rotate [daily | MINUTESm | HOURSh]"
+        Show-WallpaperUsage "rotate"
         exit 2
     }
 
@@ -625,6 +625,55 @@ function Start-CatalogueRotation {
     Invoke-CatalogueRotation $Previous $Id $RotatedOn $Duration $RotatedAt
     Update-WallpaperSchedule $CheckInterval
     Show-CatalogueMode
+}
+
+function Show-WallpaperUsage {
+    param([string]$Name)
+
+    switch ($Name) {
+        "catalogue" {
+            Write-Host @'
+Usage: bing-wallpaper catalogue [COMMAND]
+
+  list        List saved IDs and titles (the default).
+  info ID     Show the saved Bing URL, source page, date, and attribution.
+  open [ID]   Open the saved folder or preview a single image.
+  path        Print the saved folder's path.
+  remove ID   Permanently delete a saved copy. Switch away from it first if selected.
+'@
+        }
+        "rotate" {
+            Write-Host @'
+Usage: bing-wallpaper rotate [daily | MINUTESm | HOURSh]
+
+Rotate through saved wallpapers in catalogue order. With no interval,
+start daily rotation or keep the current rotation setting.
+
+  bing-wallpaper rotate daily   Advance once per local calendar day.
+  bing-wallpaper rotate 15m     Advance every 15 minutes.
+  bing-wallpaper rotate 2h      Advance every 2 hours.
+
+Timed rotation advances on the first scheduled check after the interval
+elapses. Run bing-wallpaper daily to return to Bing's daily wallpaper.
+'@
+        }
+        "save" {
+            Write-Host "Usage: bing-wallpaper save"
+            Write-Host "Copy the latest downloaded Bing wallpaper and its available details into the catalogue."
+        }
+        "use" {
+            Write-Host "Usage: bing-wallpaper use ID"
+            Write-Host "Set a saved image and keep it selected. Find its ID with bing-wallpaper catalogue."
+        }
+        "daily" {
+            Write-Host "Usage: bing-wallpaper daily"
+            Write-Host "Switch from saved wallpapers back to Bing's daily wallpaper."
+        }
+        "run" {
+            Write-Host "Usage: bing-wallpaper [run]"
+            Write-Host "Run the updater once using the current wallpaper mode."
+        }
+    }
 }
 
 function Show-Usage {
@@ -688,6 +737,8 @@ function Show-Usage {
     Write-Host ""
     Write-Host "  bing-wallpaper enable"
     Write-Host "      Re-enable updates and request an immediate updater run."
+    Write-Host ""
+    Write-Host "Run bing-wallpaper COMMAND --help for command details."
 }
 
 
@@ -783,7 +834,7 @@ function Show-IntervalUsage {
     Write-Host ""
     Write-Host "Default: 600 seconds"
     Write-Host "Minimum: 60 seconds"
-    Write-Host "Recommended: 120-600 seconds"
+    Write-Host "Timed catalogue rotation temporarily checks every 60 seconds."
 }
 
 function Show-EnableUsage {
@@ -817,12 +868,32 @@ function Show-DisableUsage {
     Write-Host "  bing-wallpaper enable"
 }
 
+$HelpArguments = @("-h", "-help", "--help", "help")
+# With -File, PowerShell can bind dashed help flags as remaining arguments.
+if ($RemainingArguments.Count -eq 1 -and $HelpArguments -contains $RemainingArguments[0]) {
+    if (-not $PSBoundParameters.ContainsKey("Command")) {
+        $Command = $RemainingArguments[0]
+        $RemainingArguments = @()
+    }
+    elseif (-not $Argument) {
+        $Argument = $RemainingArguments[0]
+        $RemainingArguments = @()
+    }
+}
 $Command = $Command.ToLowerInvariant()
+if ($Command -in @("catalogue", "save", "use", "rotate", "daily", "run")) {
+    if (($HelpArguments -contains $Argument) -or
+        ($Command -eq "catalogue" -and $RemainingArguments.Count -eq 1 -and
+         $HelpArguments -contains $RemainingArguments[0])) {
+        Show-WallpaperUsage $Command
+        exit 0
+    }
+}
 
 if ($Command -in @("save", "use", "rotate", "daily")) {
     if ($RemainingArguments.Count -gt 0 -or ($Command -eq "use" -and -not $Argument) -or
         ($Command -in @("save", "daily") -and $Argument)) {
-        Show-Usage
+        Show-WallpaperUsage $Command
         exit 2
     }
 }
@@ -859,7 +930,7 @@ switch ($Command) {
     }
 
     "enable" {
-        if (@("-h", "-help", "--help", "help") -contains $Argument) {
+        if ($HelpArguments -contains $Argument) {
             Show-EnableUsage
             exit 0
         }
@@ -884,7 +955,7 @@ switch ($Command) {
     }
 
     "disable" {
-        if (@("-h", "-help", "--help", "help") -contains $Argument) {
+        if ($HelpArguments -contains $Argument) {
             Show-DisableUsage
             exit 0
         }
@@ -898,7 +969,7 @@ switch ($Command) {
     }
 
     "market" {
-        if (@("-h", "-help", "--help", "help") -contains $Argument) {
+        if ($HelpArguments -contains $Argument) {
             Show-MarketUsage
             exit 0
         }
@@ -963,7 +1034,7 @@ switch ($Command) {
             exit 0
         }
 
-        if (@("-h", "-help", "--help", "help") -contains $Argument) {
+        if ($HelpArguments -contains $Argument) {
             Show-IntervalUsage
             exit 0
         }
@@ -1009,7 +1080,7 @@ switch ($Command) {
     }
 
     "about" {
-        if ($Argument -eq "--help" -or $Argument -eq "-h") {
+        if ($HelpArguments -contains $Argument) {
             Show-AboutUsage
             exit 0
         }
@@ -1022,7 +1093,7 @@ switch ($Command) {
     }
 
     "info" {
-        if (@("-h", "-help", "--help", "help") -contains $Argument) {
+        if ($HelpArguments -contains $Argument) {
             Show-InfoUsage
             exit 0
         }
@@ -1061,7 +1132,7 @@ switch ($Command) {
     }
 
     "status" {
-        if (@("-h", "-help", "--help", "help") -contains $Argument) {
+        if ($HelpArguments -contains $Argument) {
             Show-StatusUsage
             exit 0
         }

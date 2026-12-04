@@ -97,6 +97,13 @@ if ! is_valid_market "$MARKET"; then
   MARKET="en-GB"
 fi
 
+is_help_arg() {
+  case "${1:-}" in
+    -h|-help|--help|help) return 0 ;;
+  esac
+  return 1
+}
+
 get_interval_seconds() {
   local interval="$DEFAULT_INTERVAL_SECONDS"
 
@@ -467,7 +474,7 @@ catalogue_command() {
       echo "Removed $2"
       ;;
     *)
-      echo "Usage: bing-wallpaper catalogue [list | info ID | path | open [ID] | remove ID]" >&2
+      print_wallpaper_usage catalogue >&2
       return 2
       ;;
   esac
@@ -549,7 +556,7 @@ start_catalogue_rotation() {
   read -r mode image_id day duration epoch <<< "$previous"
   duration="${duration:-daily}"
   if [[ -n "$requested" && "$requested" != daily ]] && ! rotation_seconds "$requested" >/dev/null; then
-    echo "Usage: bing-wallpaper rotate [daily | MINUTESm | HOURSh]" >&2
+    print_wallpaper_usage rotate >&2
     return 2
   fi
   if [[ "$mode" != rotate || ( -n "$requested" && "$requested" != "$duration" ) ]]; then
@@ -561,6 +568,49 @@ start_catalogue_rotation() {
   rotate_catalogue "$previous" "$image_id" "$day" "$duration" "$epoch" || return 1
   refresh_wallpaper_schedule "$check_interval" || return 1
   print_catalogue_mode
+}
+
+print_wallpaper_usage() {
+  case "$1" in
+    catalogue)
+      cat <<'USAGE'
+Usage: bing-wallpaper catalogue [COMMAND]
+
+  list        List saved IDs and titles (the default).
+  info ID     Show the saved Bing URL, source page, date, and attribution.
+  open [ID]   Open the saved folder or preview a single image.
+  path        Print the saved folder's path.
+  remove ID   Permanently delete a saved copy. Switch away from it first if selected.
+USAGE
+      ;;
+    rotate)
+      cat <<'USAGE'
+Usage: bing-wallpaper rotate [daily | MINUTESm | HOURSh]
+
+Rotate through saved wallpapers in catalogue order. With no interval,
+start daily rotation or keep the current rotation setting.
+
+  bing-wallpaper rotate daily   Advance once per local calendar day.
+  bing-wallpaper rotate 15m     Advance every 15 minutes.
+  bing-wallpaper rotate 2h      Advance every 2 hours.
+
+Timed rotation advances on the first scheduled check after the interval
+elapses. Run bing-wallpaper daily to return to Bing's daily wallpaper.
+USAGE
+      ;;
+    save)
+      printf '%s\n' 'Usage: bing-wallpaper save' 'Copy the latest downloaded Bing wallpaper and its available details into the catalogue.'
+      ;;
+    use)
+      printf '%s\n' 'Usage: bing-wallpaper use ID' 'Set a saved image and keep it selected. Find its ID with bing-wallpaper catalogue.'
+      ;;
+    daily)
+      printf '%s\n' 'Usage: bing-wallpaper daily' "Switch from saved wallpapers back to Bing's daily wallpaper."
+      ;;
+    run)
+      printf '%s\n' 'Usage: bing-wallpaper [run]' 'Run the updater once using the current wallpaper mode.'
+      ;;
+  esac
 }
 
 print_usage() {
@@ -624,6 +674,8 @@ Commands:
 
   bing-wallpaper enable
       Re-enable updates and request an immediate updater run.
+
+Run bing-wallpaper COMMAND --help for command details.
 
 USAGE
 }
@@ -712,7 +764,7 @@ Show or change how often the macOS LaunchAgent checks the wallpaper.
 
 Default: 600 seconds
 Minimum: 60 seconds
-Recommended: 120-600 seconds
+Timed catalogue rotation temporarily checks every 60 seconds.
 USAGE
 }
 
@@ -753,16 +805,24 @@ USAGE
 
 case "${1:-run}" in
   catalogue)
+    if is_help_arg "${2:-}" || { [[ $# -eq 3 ]] && is_help_arg "$3"; }; then
+      print_wallpaper_usage catalogue
+      exit 0
+    fi
     shift
     catalogue_command "$@"
     exit
     ;;
 
   save|use|rotate|daily)
+    if is_help_arg "${2:-}"; then
+      print_wallpaper_usage "$1"
+      exit 0
+    fi
     if [[ ( "$1" == use && $# -ne 2 ) ||
           ( "$1" == rotate && $# -gt 2 ) ||
           ( "$1" != use && "$1" != rotate && $# -ne 1 ) ]]; then
-      print_usage >&2
+      print_wallpaper_usage "$1" >&2
       exit 2
     fi
     case "$1" in
@@ -785,7 +845,7 @@ case "${1:-run}" in
     ;;
 
   enable)
-    if [[ "${2:-}" == "-h" || "${2:-}" == "-help" || "${2:-}" == "--help" || "${2:-}" == "help" ]]; then
+    if is_help_arg "${2:-}"; then
       print_enable_usage
       exit 0
     fi
@@ -805,7 +865,7 @@ case "${1:-run}" in
     ;;
 
   disable)
-    if [[ "${2:-}" == "-h" || "${2:-}" == "-help" || "${2:-}" == "--help" || "${2:-}" == "help" ]]; then
+    if is_help_arg "${2:-}"; then
       print_disable_usage
       exit 0
     fi
@@ -819,7 +879,7 @@ case "${1:-run}" in
     ;;
 
   market)
-    if [[ "${2:-}" == "-h" || "${2:-}" == "-help" || "${2:-}" == "--help" || "${2:-}" == "help" ]]; then
+    if is_help_arg "${2:-}"; then
       print_market_usage
       exit 0
     fi
@@ -878,7 +938,7 @@ case "${1:-run}" in
       exit 0
     fi
 
-    if [[ "${2:-}" == "-h" || "${2:-}" == "-help" || "${2:-}" == "--help" || "${2:-}" == "help" ]]; then
+    if is_help_arg "${2:-}"; then
       print_interval_usage
       exit 0
     fi
@@ -932,7 +992,7 @@ case "${1:-run}" in
     ;;
 
   info)
-    if [[ "${2:-}" == "-h" || "${2:-}" == "-help" || "${2:-}" == "--help" || "${2:-}" == "help" ]]; then
+    if is_help_arg "${2:-}"; then
       print_info_usage
       exit 0
     fi
@@ -965,7 +1025,7 @@ case "${1:-run}" in
     ;;
 
   status)
-    if [[ "${2:-}" == "-h" || "${2:-}" == "-help" || "${2:-}" == "--help" || "${2:-}" == "help" ]]; then
+    if is_help_arg "${2:-}"; then
       print_status_usage
       exit 0
     fi
@@ -1012,6 +1072,10 @@ case "${1:-run}" in
     ;;
 
   run|"")
+    if is_help_arg "${2:-}"; then
+      print_wallpaper_usage run
+      exit 0
+    fi
     ;;
 
   -h|-help|--help|help)
