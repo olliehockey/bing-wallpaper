@@ -101,9 +101,36 @@ After installation, all platforms support:
     bing-wallpaper disable
     bing-wallpaper enable
 
+## Saved wallpaper catalogue
+
+Run these commands from the terminal on macOS, Linux, or Windows.
+
+| Command | What it does |
+| --- | --- |
+| `bing-wallpaper save` | Copies the latest downloaded Bing image into your catalogue. |
+| `bing-wallpaper catalogue` | Lists saved images by ID, with titles when available, and shows the active mode. |
+| `bing-wallpaper use ID` | Applies a saved image and keeps it selected across scheduled runs. |
+| `bing-wallpaper rotate` | Cycles through saved images in catalogue order. |
+| `bing-wallpaper daily` | Switches back to Bing's daily wallpaper. |
+
+Run `bing-wallpaper` once before your first save if you haven't downloaded an
+image yet. To select an image, copy its ID from `bing-wallpaper catalogue` and
+pass it to `bing-wallpaper use`.
+
+Saved images are kept in the `Saved` folder inside the updater's picture
+directory. They survive daily image cleanup, and saving the same image again
+reuses its ID. On macOS and Linux, choose to keep downloaded wallpapers if
+the uninstaller asks whether to delete the picture directory.
+
+Rotation starts with the pinned image, or the first saved image if none is
+pinned. The existing scheduler advances one image on its first run of each
+new local day and wraps after the last image. Pinned and rotating wallpapers
+work offline. Use `bing-wallpaper disable` to pause scheduled changes and
+`bing-wallpaper enable` to resume them.
+
 ## Behaviour
 
-When enabled:
+When enabled in daily mode:
 
 - the updater runs automatically
 - it downloads today's Bing wallpaper if needed

@@ -27,6 +27,8 @@ SUCCESS_FILE="$WALLPAPER_DIR/.last-success-date"
 DISABLED_FILE="$WALLPAPER_DIR/.disabled"
 MARKET_FILE="$WALLPAPER_DIR/.market"
 INTERVAL_FILE="$WALLPAPER_DIR/.interval"
+CATALOGUE_DIR="$WALLPAPER_DIR/Saved"
+MODE_FILE="$WALLPAPER_DIR/.wallpaper-mode"
 DEFAULT_INTERVAL_SECONDS="600"
 MIN_INTERVAL_SECONDS="60"
 LAUNCH_AGENT_PATH="$HOME/Library/LaunchAgents/com.bing-wallpaper-macos.agent.plist"
@@ -265,6 +267,134 @@ get_current_info_file() {
   fi
 }
 
+find_image_for_date() {
+  local end_date="$1"
+
+  if [[ -f "$WALLPAPER_DIR/bing-$end_date-UHD.jpg" ]]; then
+    echo "$WALLPAPER_DIR/bing-$end_date-UHD.jpg"
+  elif [[ -f "$WALLPAPER_DIR/bing-$end_date.jpg" ]]; then
+    echo "$WALLPAPER_DIR/bing-$end_date.jpg"
+  fi
+}
+
+get_catalogue_mode() {
+  if [[ -f "$MODE_FILE" ]]; then
+    cat "$MODE_FILE"
+  else
+    echo daily
+  fi
+}
+
+set_catalogue_mode() (
+  local tmp
+  tmp="$(mktemp "$WALLPAPER_DIR/.wallpaper-mode.XXXXXX")" || return 1
+  trap 'rm -f -- "$tmp"' EXIT
+  printf '%s\n' "$*" > "$tmp" && mv -f -- "$tmp" "$MODE_FILE"
+)
+
+saved_id() {
+  local name="${1##*/}"
+  printf '%s\n' "${name%.jpg}"
+}
+
+valid_saved_id() {
+  [[ "$1" =~ ^[0-9]{8}-[a-f0-9]{12}$ ]]
+}
+
+save_wallpaper() (
+  local image_date source_image tmp digest image_id info_file title
+  image_date="$(/usr/bin/plutil -extract images.0.enddate raw -o - "$JSON_FILE" 2>/dev/null || true)"
+  if [[ ! "$image_date" =~ ^[0-9]{8}$ ]]; then
+    echo "No downloaded Bing wallpaper is available. Run bing-wallpaper daily first." >&2
+    return 1
+  fi
+
+  source_image="$(find_image_for_date "$image_date")"
+  if [[ -z "$source_image" ]]; then
+    echo "The latest Bing wallpaper file is missing. Run bing-wallpaper daily first." >&2
+    return 1
+  fi
+
+  mkdir -p "$CATALOGUE_DIR" || return 1
+  tmp="$(mktemp -d "$CATALOGUE_DIR/.save.XXXXXX")" || return 1
+  trap 'rm -rf -- "$tmp"' EXIT
+  cp -- "$source_image" "$tmp/image.jpg" || return 1
+  digest="$(/usr/bin/shasum -a 256 < "$tmp/image.jpg")" || return 1
+  digest="${digest%% *}"
+  image_id="$image_date-${digest:0:12}"
+  info_file="$WALLPAPER_DIR/bing-$image_date-info.txt"
+  if [[ -f "$info_file" ]]; then
+    title="$(awk '/^Title:$/ { if (getline) print; exit }' "$info_file")"
+    if [[ -n "$title" && "$title" != Unavailable ]]; then
+      printf '%s\n' "$title" > "$tmp/title" || return 1
+      mv -f -- "$tmp/title" "$CATALOGUE_DIR/$image_id.title" || return 1
+    fi
+  fi
+  mv -f -- "$tmp/image.jpg" "$CATALOGUE_DIR/$image_id.jpg" || return 1
+  echo "Saved $image_id to $CATALOGUE_DIR"
+)
+
+list_catalogue() {
+  local image image_id title found=0
+  echo "Wallpaper mode: $(get_catalogue_mode)"
+  for image in "$CATALOGUE_DIR"/*.jpg(N); do
+    [[ -f "$image" ]] || continue
+    image_id="$(saved_id "$image")"
+    valid_saved_id "$image_id" || continue
+    title="$(cat "$CATALOGUE_DIR/$image_id.title" 2>/dev/null || true)"
+    printf '%s\t%s\n' "$image_id" "$title"
+    found=1
+  done
+  if (( ! found )); then
+    echo "No saved wallpapers. Run bing-wallpaper save to add one."
+  fi
+}
+
+next_saved_id() {
+  local current="$1" image image_id first="" next=0
+  for image in "$CATALOGUE_DIR"/*.jpg(N); do
+    [[ -f "$image" ]] || continue
+    image_id="$(saved_id "$image")"
+    valid_saved_id "$image_id" || continue
+    if (( next )); then
+      echo "$image_id"
+      return
+    fi
+    first="${first:-$image_id}"
+    if [[ "$image_id" == "$current" ]]; then
+      next=1
+    fi
+  done
+  printf '%s\n' "$first"
+}
+
+apply_saved_wallpaper() {
+  local image_id="$1" image="$CATALOGUE_DIR/$1.jpg"
+  if ! valid_saved_id "$image_id" || [[ ! -f "$image" ]]; then
+    echo "Saved wallpaper not found. Run bing-wallpaper catalogue to see saved IDs." >&2
+    return 1
+  fi
+  if [[ "$(get_current_wallpaper)" != "$image" ]]; then
+    set_wallpaper "$image" || return 1
+  fi
+}
+
+rotate_catalogue() {
+  local previous="$1" image_id="$2" rotated_on="$3" today
+  today="$(date +%F)"
+  if [[ "$rotated_on" != "$today" || ! -f "$CATALOGUE_DIR/$image_id.jpg" ]]; then
+    image_id="$(next_saved_id "$image_id")"
+  fi
+  if [[ -z "$image_id" ]]; then
+    echo "No saved wallpapers. Run bing-wallpaper save to add one." >&2
+    return 1
+  fi
+  apply_saved_wallpaper "$image_id" || return 1
+  if [[ "$previous" != "rotate $image_id $today" && "$previous" == "$(get_catalogue_mode)" ]]; then
+    set_catalogue_mode rotate "$image_id" "$today"
+  fi
+}
+
 print_usage() {
   cat <<USAGE
 Usage:
@@ -277,6 +407,21 @@ Commands:
   bing-wallpaper status
       Show whether updates are enabled, the current market, the latest recorded
       Bing image date, the current wallpaper path, and the info file path.
+
+  bing-wallpaper save
+      Keep a permanent copy of the latest downloaded Bing wallpaper.
+
+  bing-wallpaper catalogue
+      List saved wallpapers and their IDs.
+
+  bing-wallpaper use ID
+      Set and keep a saved wallpaper.
+
+  bing-wallpaper rotate
+      Cycle through saved wallpapers once per day.
+
+  bing-wallpaper daily
+      Return to Bing's daily wallpaper.
 
   bing-wallpaper about
       Show project, repository, license, and platform information.
@@ -439,6 +584,37 @@ USAGE
 }
 
 case "${1:-run}" in
+  save|catalogue|use|rotate|daily)
+    if [[ $# -ne 1 && ( "$1" != use || $# -ne 2 ) ]]; then
+      print_usage >&2
+      exit 2
+    fi
+    case "$1" in
+      save) save_wallpaper; exit ;;
+      catalogue) list_catalogue; exit ;;
+      use)
+        if [[ $# -ne 2 ]]; then
+          echo "Usage: bing-wallpaper use ID" >&2
+          exit 2
+        fi
+        apply_saved_wallpaper "$2"
+        set_catalogue_mode pinned "$2"
+        echo "Using saved wallpaper $2"
+        exit
+        ;;
+      rotate)
+        CATALOGUE_MODE="$(get_catalogue_mode)"
+        read -r MODE SAVED_ID ROTATED_ON <<< "$CATALOGUE_MODE"
+        if [[ "$MODE" == pinned && -f "$CATALOGUE_DIR/$SAVED_ID.jpg" ]]; then
+          ROTATED_ON="$(date +%F)"
+        fi
+        rotate_catalogue "$CATALOGUE_MODE" "$SAVED_ID" "$ROTATED_ON"
+        exit
+        ;;
+      daily) set_catalogue_mode daily ;;
+    esac
+    ;;
+
   enable)
     if [[ "${2:-}" == "-h" || "${2:-}" == "-help" || "${2:-}" == "--help" || "${2:-}" == "help" ]]; then
       print_enable_usage
@@ -631,6 +807,7 @@ case "${1:-run}" in
       echo "Updates are allowed."
     fi
 
+    echo "Wallpaper mode: $(get_catalogue_mode)"
     echo "Current market: $MARKET"
 
     if [[ -f "$SUCCESS_FILE" ]]; then
@@ -682,6 +859,15 @@ if [[ -f "$DISABLED_FILE" ]]; then
   exit 0
 fi
 
+CATALOGUE_MODE="$(get_catalogue_mode)"
+read -r MODE SAVED_ID ROTATED_ON <<< "$CATALOGUE_MODE"
+case "$MODE" in
+  pinned) apply_saved_wallpaper "$SAVED_ID"; exit ;;
+  rotate) rotate_catalogue "$CATALOGUE_MODE" "$SAVED_ID" "$ROTATED_ON"; exit ;;
+  daily) ;;
+  *) echo "Invalid wallpaper mode. Run bing-wallpaper daily to reset it." >&2; exit 1 ;;
+esac
+
 TODAY="$(/bin/date +%F)"
 LAST_SUCCESS="$(cat "$SUCCESS_FILE" 2>/dev/null || true)"
 
@@ -691,11 +877,7 @@ if [[ -f "$JSON_FILE" ]]; then
   EXPECTED_END_DATE="$(/usr/bin/plutil -extract images.0.enddate raw -o - "$JSON_FILE" 2>/dev/null || true)"
 
   if [[ -n "$EXPECTED_END_DATE" ]]; then
-    if [[ -f "$WALLPAPER_DIR/bing-$EXPECTED_END_DATE-UHD.jpg" ]]; then
-      EXPECTED_IMAGE="$WALLPAPER_DIR/bing-$EXPECTED_END_DATE-UHD.jpg"
-    elif [[ -f "$WALLPAPER_DIR/bing-$EXPECTED_END_DATE.jpg" ]]; then
-      EXPECTED_IMAGE="$WALLPAPER_DIR/bing-$EXPECTED_END_DATE.jpg"
-    fi
+    EXPECTED_IMAGE="$(find_image_for_date "$EXPECTED_END_DATE")"
   fi
 fi
 
@@ -707,6 +889,8 @@ if [[ "$LAST_SUCCESS" == "$TODAY" && -n "$EXPECTED_IMAGE" ]]; then
     echo "Wallpaper already successfully updated today ($TODAY). Local image exists and is currently set: $EXPECTED_IMAGE. Leaving as-is."
     exit 0
   fi
+
+  [[ "$(get_catalogue_mode)" == daily && ! -f "$DISABLED_FILE" ]] || exit 0
 
   echo "Today's Bing wallpaper exists, but the desktop is not using it. Restoring wallpaper."
   echo "Expected: $EXPECTED_IMAGE"
@@ -761,6 +945,8 @@ fi
 
 mv "$TMP_JSON" "$JSON_FILE"
 mv "$TMP_IMAGE" "$IMAGE_FILE"
+
+[[ "$(get_catalogue_mode)" == daily && ! -f "$DISABLED_FILE" ]] || exit 0
 
 if ! set_wallpaper "$IMAGE_FILE"; then
   echo "Wallpaper was downloaded, but macOS did not confirm it was set."

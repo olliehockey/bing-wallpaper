@@ -27,6 +27,8 @@ $SuccessFile = Join-Path $WallpaperDir ".last-success-date"
 $DisabledFile = Join-Path $WallpaperDir ".disabled"
 $MarketFile = Join-Path $WallpaperDir ".market"
 $IntervalFile = Join-Path $WallpaperDir ".interval"
+$CatalogueDir = Join-Path $WallpaperDir "Saved"
+$ModeFile = Join-Path $WallpaperDir ".wallpaper-mode"
 $DefaultIntervalSeconds = 600
 $MinimumIntervalSeconds = 60
 $ProjectRepo = "https://github.com/olliehockey/bing-wallpaper"
@@ -314,6 +316,135 @@ function Get-CurrentInfoFile {
     return ""
 }
 
+function Get-CatalogueMode {
+    if (Test-Path -LiteralPath $ModeFile) {
+        return [IO.File]::ReadAllText($ModeFile).Trim()
+    }
+
+    return "daily"
+}
+
+function Move-CatalogueFile {
+    param([string]$Source, [string]$Destination)
+
+    try {
+        [IO.File]::Move($Source, $Destination)
+    }
+    catch [IO.IOException] {
+        if (-not [IO.File]::Exists($Destination)) { throw }
+        [IO.File]::Replace($Source, $Destination, [NullString]::Value)
+    }
+}
+
+function Set-CatalogueMode {
+    param([string]$Mode)
+
+    $TempFile = Join-Path $WallpaperDir ".wallpaper-mode.$PID"
+    try {
+        [IO.File]::WriteAllText($TempFile, "$Mode`n")
+        Move-CatalogueFile $TempFile $ModeFile
+    }
+    finally {
+        Remove-Item -LiteralPath $TempFile -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Save-CatalogueWallpaper {
+    $ImageDate = ""
+    if (Test-Path -LiteralPath $JsonFile) {
+        $ImageDate = (Get-Content -LiteralPath $JsonFile -Raw | ConvertFrom-Json).images[0].enddate
+    }
+    if ($ImageDate -notmatch '^[0-9]{8}$') {
+        throw "No downloaded Bing wallpaper is available. Run bing-wallpaper daily first."
+    }
+
+    $SourceImage = Join-Path $WallpaperDir "bing-$ImageDate-UHD.jpg"
+    if (-not (Test-Path -LiteralPath $SourceImage -PathType Leaf)) {
+        $SourceImage = Join-Path $WallpaperDir "bing-$ImageDate.jpg"
+    }
+    if (-not (Test-Path -LiteralPath $SourceImage -PathType Leaf)) {
+        throw "The latest Bing wallpaper file is missing. Run bing-wallpaper daily first."
+    }
+
+    New-Item -ItemType Directory -Path $CatalogueDir -Force | Out-Null
+    $TempImage = Join-Path $CatalogueDir ".save.$PID.jpg"
+    $TempTitle = Join-Path $CatalogueDir ".save.$PID.title"
+    try {
+        Copy-Item -LiteralPath $SourceImage -Destination $TempImage
+        $Digest = (Get-FileHash -LiteralPath $TempImage -Algorithm SHA256).Hash.Substring(0, 12).ToLowerInvariant()
+        $Id = "$ImageDate-$Digest"
+        $InfoFile = Join-Path $WallpaperDir "bing-$ImageDate-info.txt"
+        if (Test-Path -LiteralPath $InfoFile) {
+            $TitleLine = Select-String -LiteralPath $InfoFile -Pattern '^Title:$' -Context 0,1 | Select-Object -First 1
+            $Title = if ($TitleLine) { $TitleLine.Context.PostContext | Select-Object -First 1 }
+            if ($Title -and $Title -ne "Unavailable") {
+                [IO.File]::WriteAllText($TempTitle, "$Title`n")
+                Move-CatalogueFile $TempTitle (Join-Path $CatalogueDir "$Id.title")
+            }
+        }
+        Move-CatalogueFile $TempImage (Join-Path $CatalogueDir "$Id.jpg")
+        Write-Host "Saved $Id to $CatalogueDir"
+    }
+    finally {
+        Remove-Item -LiteralPath $TempImage, $TempTitle -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Get-SavedWallpapers {
+    if (Test-Path -LiteralPath $CatalogueDir) {
+        Get-ChildItem -LiteralPath $CatalogueDir -Filter "*.jpg" -File |
+            Where-Object { $_.BaseName -cmatch '^[0-9]{8}-[a-f0-9]{12}$' } |
+            Sort-Object Name
+    }
+}
+
+function Show-Catalogue {
+    Write-Host "Wallpaper mode: $(Get-CatalogueMode)"
+    $Images = @(Get-SavedWallpapers)
+    if ($Images.Count -eq 0) {
+        Write-Host "No saved wallpapers. Run bing-wallpaper save to add one."
+    }
+    foreach ($Image in $Images) {
+        $TitleFile = Join-Path $CatalogueDir "$($Image.BaseName).title"
+        $Title = if (Test-Path -LiteralPath $TitleFile) { [IO.File]::ReadAllText($TitleFile).Trim() }
+        Write-Output "$($Image.BaseName)`t$Title"
+    }
+}
+
+function Set-SavedWallpaper {
+    param([string]$Id)
+
+    if ($Id -cnotmatch '^[0-9]{8}-[a-f0-9]{12}$') {
+        throw "Invalid saved wallpaper ID. Run bing-wallpaper catalogue to see saved IDs."
+    }
+    $Image = Join-Path $CatalogueDir "$Id.jpg"
+    if (-not (Test-Path -LiteralPath $Image -PathType Leaf)) {
+        throw "Saved wallpaper not found. Run bing-wallpaper catalogue to see saved IDs."
+    }
+    if (-not (Test-SamePath (Get-CurrentWallpaper) $Image) -and -not (Set-BingWallpaper -ImagePath $Image)) {
+        throw "Windows did not confirm the saved wallpaper was set."
+    }
+}
+
+function Invoke-CatalogueRotation {
+    param([string]$Previous, [string]$Id, [string]$RotatedOn)
+
+    $Today = Get-Date -Format "yyyy-MM-dd"
+    $Images = @(Get-SavedWallpapers | ForEach-Object { $_.BaseName })
+    if ($Images.Count -eq 0) {
+        throw "No saved wallpapers. Run bing-wallpaper save to add one."
+    }
+    $Index = [Array]::IndexOf($Images, $Id)
+    if ($Index -lt 0 -or $RotatedOn -ne $Today) {
+        $Id = $Images[($Index + 1) % $Images.Count]
+    }
+    Set-SavedWallpaper $Id
+    $Mode = "rotate $Id $Today"
+    if ($Mode -ne $Previous -and (Get-CatalogueMode) -eq $Previous) {
+        Set-CatalogueMode $Mode
+    }
+}
+
 function Show-Usage {
     Write-Host "Usage:"
     Write-Host "  bing-wallpaper [command]"
@@ -325,6 +456,21 @@ function Show-Usage {
     Write-Host "  bing-wallpaper status"
     Write-Host "      Show whether updates are enabled, the current market, the latest recorded"
     Write-Host "      Bing image date, the current wallpaper path, and the info file path."
+    Write-Host ""
+    Write-Host "  bing-wallpaper save"
+    Write-Host "      Keep a permanent copy of the latest downloaded Bing wallpaper."
+    Write-Host ""
+    Write-Host "  bing-wallpaper catalogue"
+    Write-Host "      List saved wallpapers and their IDs."
+    Write-Host ""
+    Write-Host "  bing-wallpaper use ID"
+    Write-Host "      Set and keep a saved wallpaper."
+    Write-Host ""
+    Write-Host "  bing-wallpaper rotate"
+    Write-Host "      Cycle through saved wallpapers once per day."
+    Write-Host ""
+    Write-Host "  bing-wallpaper daily"
+    Write-Host "      Return to Bing's daily wallpaper."
     Write-Host ""
     Write-Host "  bing-wallpaper about"
     Write-Host "      Show project, repository, license, and platform information."
@@ -491,7 +637,45 @@ function Show-DisableUsage {
 
 $Command = $Command.ToLowerInvariant()
 
+if ($Command -in @("save", "catalogue", "use", "rotate", "daily")) {
+    if ($args.Count -gt 0 -or (($Command -eq "use") -ne [bool]$Argument)) {
+        Show-Usage
+        exit 2
+    }
+}
+
 switch ($Command) {
+    "save" {
+        Save-CatalogueWallpaper
+        exit 0
+    }
+
+    "catalogue" {
+        Show-Catalogue
+        exit 0
+    }
+
+    "use" {
+        Set-SavedWallpaper $Argument
+        Set-CatalogueMode "pinned $Argument"
+        Write-Host "Using saved wallpaper $Argument"
+        exit 0
+    }
+
+    "rotate" {
+        $Previous = Get-CatalogueMode
+        $Mode, $Id, $RotatedOn = $Previous -split ' ', 3
+        if ($Mode -eq "pinned") {
+            $RotatedOn = Get-Date -Format "yyyy-MM-dd"
+        }
+        Invoke-CatalogueRotation $Previous $Id $RotatedOn
+        exit 0
+    }
+
+    "daily" {
+        Set-CatalogueMode "daily"
+    }
+
     "enable" {
         if (@("-h", "-help", "--help", "help") -contains $Argument) {
             Show-EnableUsage
@@ -707,6 +891,7 @@ switch ($Command) {
             Write-Host "Updates are allowed."
         }
 
+        Write-Host "Wallpaper mode: $(Get-CatalogueMode)"
         Write-Host "Current market: $Market"
 
         if (Test-Path -LiteralPath $SuccessFile) {
@@ -782,6 +967,21 @@ if (Test-Path -LiteralPath $DisabledFile) {
     exit 0
 }
 
+$CatalogueMode = Get-CatalogueMode
+$Mode, $Id, $RotatedOn = $CatalogueMode -split ' ', 3
+switch ($Mode) {
+    "pinned" {
+        Set-SavedWallpaper $Id
+        exit 0
+    }
+    "rotate" {
+        Invoke-CatalogueRotation $CatalogueMode $Id $RotatedOn
+        exit 0
+    }
+    "daily" {}
+    default { throw "Invalid wallpaper mode. Run bing-wallpaper daily to reset it." }
+}
+
 $Today = Get-Date -Format "yyyy-MM-dd"
 $LastSuccess = ""
 
@@ -820,6 +1020,8 @@ if (($LastSuccess -eq $Today) -and $ExpectedImage) {
         Write-Host "Wallpaper already successfully updated today ($Today). Local image exists and is currently set: $ExpectedImage. Leaving as-is."
         exit 0
     }
+
+    if ((Get-CatalogueMode) -ne "daily" -or (Test-Path -LiteralPath $DisabledFile)) { exit 0 }
 
     Write-Host "Today's Bing wallpaper exists, but the desktop is not using it. Restoring wallpaper."
     Write-Host "Expected: $ExpectedImage"
@@ -878,6 +1080,8 @@ try {
 
     Move-Item -LiteralPath $TmpJson -Destination $JsonFile -Force
     Move-Item -LiteralPath $TmpImage -Destination $ImageFile -Force
+
+    if ((Get-CatalogueMode) -ne "daily" -or (Test-Path -LiteralPath $DisabledFile)) { exit 0 }
 
     $ImageFile = [System.IO.Path]::GetFullPath($ImageFile)
 
