@@ -18,34 +18,24 @@ The Linux version has been linted with ShellCheck and tested against simulated G
 
 The Windows version has been syntax-checked with PowerShell, but still needs end-to-end testing on a real Windows machine.
 
-## Platform installers
+## Download the source
 
-Installers are platform-specific.
+Clone the repository into `.bing-wallpaper` in your home directory. Run this
+command in your terminal or in PowerShell:
 
-The root installer scripts are only guides. They do not install anything directly.
+```sh
+git clone https://github.com/olliehockey/bing-wallpaper.git "$HOME/.bing-wallpaper"
+```
 
-For macOS:
-
-    cd macos
-    ./install.sh
-
-For Linux:
-
-    cd linux
-    ./install.sh
-
-For Windows:
-
-    cd windows
-    powershell -ExecutionPolicy Bypass -File .\install.ps1
-
-Each installer only installs its own platform's files.
+The commands below use that location. If you already have a copy of the
+repository, use its existing path. GitHub names the folder in its
+**Code → Download ZIP** archive after the repository and selected branch or tag.
+You can rename that folder to `.bing-wallpaper` and move it to your home
+directory before installing.
 
 ## macOS install
 
-From the repository root:
-
-    cd macos
+    cd "$HOME/.bing-wallpaper/macos"
     ./install.sh
 
 The macOS installer creates:
@@ -58,9 +48,9 @@ It also installs a LaunchAgent:
 
 ## Linux install
 
-From the repository root, as your normal user (not with sudo):
+Run the installer as your normal user:
 
-    cd linux
+    cd "$HOME/.bing-wallpaper/linux"
     ./install.sh
 
 The Linux installer creates:
@@ -78,7 +68,7 @@ See `linux/README.md` for supported desktops and details.
 
 From PowerShell:
 
-    cd windows
+    Set-Location "$HOME/.bing-wallpaper/windows"
     powershell -ExecutionPolicy Bypass -File .\install.ps1
 
 `-ExecutionPolicy Bypass` is needed because Windows blocks unsigned scripts by default.
